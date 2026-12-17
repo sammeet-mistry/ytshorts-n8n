@@ -1,51 +1,79 @@
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import Base, engine
 
-# AI module
+# Import all database models before creating tables.
+from app.news.models import (
+    NewsArticle,
+    Episode,
+    EpisodeStory,
+)
+
+# Import application routers.
 from app.ai.routes import router as ai_router
-
-# News module
 from app.news.routes import router as news_router
-from app.news.models import NewsArticle
-
-
-# Initialize database tables
-Base.metadata.create_all(bind=engine)
-
-
-# Initialize FastAPI application
-app = FastAPI(
-    title=settings.APP_NAME,
-    description="Indian news discovery and video production backend",
-    version="0.3.0"
+from app.news.verification_routes import (
+    router as verification_router
+)
+from app.news.selection_routes import (
+    router as selection_router
 )
 
 
-# Register API routers
+# Create any missing database tables.
+Base.metadata.create_all(bind=engine)
+
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    description="Indian news discovery and video production backend",
+    version="0.6.0"
+)
+
+
+# Allow the React frontend to communicate with FastAPI.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# Register application routers.
 app.include_router(ai_router)
 app.include_router(news_router)
+app.include_router(verification_router)
+app.include_router(selection_router)
 
 
-# Homepage endpoint
 @app.get("/")
 def home():
     return {
         "application": settings.APP_NAME,
         "message": "Welcome to India in 5 Stories",
         "status": "running",
-        "version": "0.3.0"
+        "version": "0.6.0"
     }
 
 
-# Backend health check
 @app.get("/health")
 def health():
     return {
         "backend": "online",
         "database": "connected",
         "ai_engine": "configured",
-        "news_engine": "registered"
+        "news_engine": "registered",
+        "extraction_engine": "registered",
+        "verification_engine": "registered",
+        "editorial_selection_engine": "registered"
     }
