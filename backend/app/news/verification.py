@@ -30,8 +30,8 @@ def normalize_text(value):
 
     value = str(value).lower()
     value = re.sub(r"https?://", " ", value)
-    value = re.sub(r"[^a-z0-9\\s]", " ", value)
-    value = re.sub(r"\\s+", " ", value).strip()
+    value = re.sub(r"[^a-z0-9\s]", " ", value)
+    value = re.sub(r"\s+", " ", value).strip()
 
     aliases = {
         "explosion": "blast",
