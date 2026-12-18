@@ -378,46 +378,65 @@ def select_top_five(db: Session):
 
     eligible.sort(key=rank_article, reverse=True)
 
+    # Start with the five highest-priority unique events.
+    # Importance remains the deciding factor; geography is a
+    # preference and must not displace a materially stronger story.
     selected = []
     selected_events = set()
-    selected_states = set()
 
-    # Pass 1: choose the strongest eligible event from each
-    # available state. This maximises geographical diversity
-    # without changing the importance ranking within each state.
     for article in eligible:
-        if len(selected) >= REQUIRED_STORIES:
-            break
-
-        state = normalize_state(article.state)
         identity = event_identity(article)
-
-        if not state or state in selected_states:
-            continue
 
         if identity in selected_events:
             continue
 
         selected.append(article)
-        selected_states.add(state)
         selected_events.add(identity)
 
-    # Pass 2: if fewer than five distinct states were available,
-    # fill remaining places with the next-highest unique events,
-    # including additional stories from already selected states.
-    if len(selected) < REQUIRED_STORIES:
-        for article in eligible:
-            if len(selected) >= REQUIRED_STORIES:
+        if len(selected) == REQUIRED_STORIES:
+            break
+
+    # Prefer state diversity only when an alternative is close
+    # to the current fifth story's importance score. This avoids
+    # selecting a weak regional story merely to fill a state.
+    DIVERSITY_SCORE_TOLERANCE = 10
+
+    if len(selected) == REQUIRED_STORIES:
+        selected.sort(key=rank_article, reverse=True)
+
+        for candidate in eligible:
+            if len(selected) < REQUIRED_STORIES:
                 break
 
-            identity = event_identity(article)
-
-            if identity in selected_events:
+            candidate_state = normalize_state(candidate.state)
+            if not candidate_state:
                 continue
 
-            selected.append(article)
-            selected_events.add(identity)
-            selected_states.add(normalize_state(article.state))
+            selected_states = {
+                normalize_state(item.state)
+                for item in selected
+            }
+
+            if candidate_state in selected_states:
+                continue
+
+            if event_identity(candidate) in selected_events:
+                continue
+
+            weakest = selected[-1]
+            weakest_score = weakest.importance_score or 0
+            candidate_score = candidate.importance_score or 0
+
+            if candidate_score < weakest_score - DIVERSITY_SCORE_TOLERANCE:
+                # Eligible alternative is too weak to justify
+                # replacing a higher-priority selected story.
+                break
+
+            selected_events.discard(event_identity(weakest))
+            selected.remove(weakest)
+            selected.append(candidate)
+            selected_events.add(event_identity(candidate))
+            selected.sort(key=rank_article, reverse=True)
 
     return selected, len(eligible)
 
