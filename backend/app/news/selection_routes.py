@@ -1,3 +1,4 @@
+
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -10,17 +11,16 @@ from app.news.models import NewsArticle, Episode, EpisodeStory
 
 router = APIRouter(
     prefix="/selection",
-    tags=["Automated Story Selection"],
+    tags=["Automated Story Selection"]
 )
 
 
 # ==================================================
-# AUTOMATED SELECTION CONFIGURATION
+# EDITORIAL CONFIGURATION
 # ==================================================
 
 REQUIRED_STORIES = 5
 MINIMUM_IMPORTANCE_SCORE = 60
-MINIMUM_SOURCE_RELIABILITY = 12
 ROLLING_WINDOW_HOURS = 24
 
 INDIAN_STATES = {
@@ -70,23 +70,8 @@ MEANINGFUL_UPDATE_VALUES = {
 
 
 # ==================================================
-# DATE / STATE HELPERS
+# BASIC HELPERS
 # ==================================================
-
-def utc_now_naive() -> datetime:
-    """Return UTC now as a naive datetime for database comparisons."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def normalize_datetime(value: Optional[datetime]) -> Optional[datetime]:
-    if value is None:
-        return None
-
-    if value.tzinfo is not None:
-        return value.astimezone(timezone.utc).replace(tzinfo=None)
-
-    return value
-
 
 def normalize_state(value: Optional[str]) -> Optional[str]:
     if not value:
@@ -95,7 +80,10 @@ def normalize_state(value: Optional[str]) -> Optional[str]:
     state = " ".join(value.strip().casefold().split())
     state = STATE_ALIASES.get(state, state)
 
-    return state if state in INDIAN_STATES else None
+    if state not in INDIAN_STATES:
+        return None
+
+    return state
 
 
 def is_meaningful_update(article: NewsArticle) -> bool:
@@ -103,45 +91,41 @@ def is_meaningful_update(article: NewsArticle) -> bool:
     return value in MEANINGFUL_UPDATE_VALUES
 
 
-def latest_article_timestamp(article: NewsArticle) -> Optional[datetime]:
+def latest_article_timestamp(article: NewsArticle):
     timestamps = [
-        normalize_datetime(article.published_at),
-        normalize_datetime(article.latest_update_at),
+        article.published_at,
+        article.latest_update_at,
     ]
-    timestamps = [value for value in timestamps if value is not None]
 
-    return max(timestamps) if timestamps else None
+    timestamps = [
+        timestamp for timestamp in timestamps
+        if timestamp is not None
+    ]
 
+    if not timestamps:
+        return None
 
-def event_identity(article: NewsArticle) -> str:
-    """
-    Use the deduplication fingerprint when available.
-    Fall back to the article ID so a missing fingerprint does
-    not disqualify an otherwise strong story.
-    """
-    if article.event_fingerprint:
-        return str(article.event_fingerprint)
+    normalized = []
 
-    return f"article:{article.id}"
+    for timestamp in timestamps:
+        if timestamp.tzinfo is not None:
+            timestamp = timestamp.astimezone(
+                timezone.utc
+            ).replace(tzinfo=None)
 
+        normalized.append(timestamp)
 
-# ==================================================
-# FRESHNESS AND ELIGIBILITY
-# ==================================================
+    return max(normalized)
+
 
 def freshness_check(
     article: NewsArticle,
-    now: datetime,
+    now: datetime
 ):
     """
-    Articles must have a publication or update timestamp inside
-    the rolling 24-hour window.
-
-    Event dates are optional. If an extracted event date shows
-    that the underlying event is older than 24 hours, an explicit
-    meaningful update is required. A missing event date alone
-    does not make a recent article ineligible.
+    Enforce a rolling 24-hour publication/update window.
     """
+
     timestamp = latest_article_timestamp(article)
 
     if timestamp is None:
@@ -149,77 +133,23 @@ def freshness_check(
 
     cutoff = now - timedelta(hours=ROLLING_WINDOW_HOURS)
 
-    if timestamp > now + timedelta(minutes=5):
-        return False, "Publication/update timestamp is in the future"
-
     if timestamp < cutoff:
         return False, "Publication/update is outside the 24-hour window"
 
-    if article.event_date is not None:
-        if article.event_date > now.date():
-            return False, "Event date is in the future"
+    if article.event_date is None:
+        return False, "Event date missing"
 
-        if article.event_date < now.date() - timedelta(days=1):
-            if not is_meaningful_update(article):
-                return (
-                    False,
-                    "Older event has no confirmed meaningful update",
-                )
+    if article.event_date > now.date():
+        return False, "Event date is in the future"
 
-    return True, "Publication/update is within the rolling 24-hour window"
+    recent_event_cutoff = now.date() - timedelta(days=1)
 
+    if article.event_date < recent_event_cutoff:
+        if not is_meaningful_update(article):
+            return False, "Older event has no confirmed meaningful update"
 
-def eligibility_reasons(
-    article: NewsArticle,
-    now: datetime,
-):
-    reasons = []
+    return True, "Freshness requirements satisfied"
 
-    if article.verification_status != "verified":
-        reasons.append("Automated credibility checks have not passed")
-
-    if article.extraction_status != "completed":
-        reasons.append("Event extraction incomplete")
-
-    if not article.title or not article.title.strip():
-        reasons.append("Article title missing")
-
-    if not article.url:
-        reasons.append("Article URL missing")
-
-    if article.importance_score is None:
-        reasons.append("Importance score missing")
-    elif article.importance_score < MINIMUM_IMPORTANCE_SCORE:
-        reasons.append(
-            f"Importance score below {MINIMUM_IMPORTANCE_SCORE}"
-        )
-
-    reliability = article.source_reliability_score
-
-    if reliability is None:
-        reasons.append("Source reliability score missing")
-    elif reliability < MINIMUM_SOURCE_RELIABILITY:
-        reasons.append(
-            f"Source reliability below {MINIMUM_SOURCE_RELIABILITY}/20"
-        )
-
-    if not normalize_state(article.state):
-        reasons.append("Valid Indian state not identified")
-
-    if article.duplicate_of_id is not None:
-        reasons.append("Article is a duplicate of another event report")
-
-    fresh, freshness_reason = freshness_check(article, now)
-
-    if not fresh:
-        reasons.append(freshness_reason)
-
-    return reasons
-
-
-# ==================================================
-# SERIALIZATION
-# ==================================================
 
 def article_payload(article: NewsArticle):
     return {
@@ -229,7 +159,6 @@ def article_payload(article: NewsArticle):
         "source": article.source,
         "summary": article.summary,
         "state": article.state,
-        "normalized_state": normalize_state(article.state),
         "city": article.city,
         "district": article.district,
         "category": article.category,
@@ -253,11 +182,6 @@ def article_payload(article: NewsArticle):
             if article.latest_update_at else None
         ),
         "importance_score": article.importance_score,
-        "public_impact_score": article.public_impact_score,
-        "significance_score": article.significance_score,
-        "recency_score": article.recency_score,
-        "source_reliability_score": article.source_reliability_score,
-        "audience_interest_score": article.audience_interest_score,
         "scoring_reason": article.scoring_reason,
         "verification_status": article.verification_status,
         "verification_notes": article.verification_notes,
@@ -276,36 +200,89 @@ def article_payload(article: NewsArticle):
     }
 
 
-def candidate_payload(article: NewsArticle, now: datetime):
+# ==================================================
+# AUTOMATIC ELIGIBILITY
+# ==================================================
+
+def eligibility_reasons(
+    article: NewsArticle,
+    now: datetime
+):
+    reasons = []
+
+    if article.verification_status != "auto_verified":
+        reasons.append("Automated verification not passed")
+
+    if article.extraction_status != "completed":
+        reasons.append("Event extraction incomplete")
+
+    if article.event_date is None:
+        reasons.append("Event date missing")
+
+    if not article.event_date_evidence:
+        reasons.append("Event date evidence missing")
+
+    if article.extraction_confidence is None:
+        reasons.append("Extraction confidence missing")
+    elif article.extraction_confidence < 0.75:
+        reasons.append("Extraction confidence below minimum")
+
+    if article.importance_score is None:
+        reasons.append("Importance score missing")
+    elif article.importance_score < MINIMUM_IMPORTANCE_SCORE:
+        reasons.append("Importance score below minimum")
+
+    if not normalize_state(article.state):
+        reasons.append("Valid Indian state not identified")
+
+    if article.duplicate_of_id is not None:
+        reasons.append("Article is marked as a duplicate")
+
+    if not article.event_fingerprint:
+        reasons.append("Event fingerprint missing")
+
+    fresh, freshness_reason = freshness_check(article, now)
+
+    if not fresh:
+        reasons.append(freshness_reason)
+
+    return reasons
+
+
+def candidate_payload(
+    article: NewsArticle,
+    now: datetime
+):
     reasons = eligibility_reasons(article, now)
+
     data = article_payload(article)
 
-    data["eligible_for_selection"] = not reasons
+    data["eligible_for_selection"] = len(reasons) == 0
     data["eligibility_reasons"] = reasons
+    data["normalized_state"] = normalize_state(article.state)
 
     return data
 
-
-# ==================================================
-# STORY-SET VALIDATION
-# ==================================================
 
 def validate_story_set(articles):
     if len(articles) != REQUIRED_STORIES:
         raise HTTPException(
             status_code=400,
-            detail=f"Exactly {REQUIRED_STORIES} stories are required.",
+            detail=f"Exactly {REQUIRED_STORIES} stories are required."
         )
 
+    states = set()
+    fingerprints = set()
     article_ids = set()
-    event_ids = set()
-    now = utc_now_naive()
+
+    now = datetime.utcnow()
 
     for article in articles:
+
         if article.id in article_ids:
             raise HTTPException(
                 status_code=400,
-                detail="Duplicate article selected.",
+                detail="Duplicate article selected."
             )
 
         article_ids.add(article.id)
@@ -319,22 +296,30 @@ def validate_story_set(articles):
                     "article_id": article.id,
                     "title": article.title,
                     "reasons": reasons,
-                },
+                }
             )
 
-        identity = event_identity(article)
+        state = normalize_state(article.state)
 
-        if identity in event_ids:
+        if state in states:
             raise HTTPException(
                 status_code=400,
-                detail="Two selected stories belong to the same event.",
+                detail=f"More than one story selected from {state}."
             )
 
-        event_ids.add(identity)
+        states.add(state)
 
-    # Repeated states are allowed. The selector prefers state
-    # diversity but never sacrifices a stronger story just to
-    # force five different states.
+        fingerprint = article.event_fingerprint
+
+        if fingerprint in fingerprints:
+            raise HTTPException(
+                status_code=400,
+                detail="Two selected stories belong to the same event."
+            )
+
+        fingerprints.add(fingerprint)
+
+    return True
 
 
 # ==================================================
@@ -343,9 +328,10 @@ def validate_story_set(articles):
 
 def rank_article(article: NewsArticle):
     """
-    Importance is the primary ranking criterion.
-    The component scores break ties in a consistent order.
+    Importance score is the primary ranking criterion.
+    Other available editorial scores break ties.
     """
+
     return (
         article.importance_score or 0,
         article.public_impact_score or 0,
@@ -357,86 +343,56 @@ def rank_article(article: NewsArticle):
 
 
 def select_top_five(db: Session):
-    now = utc_now_naive()
+    now = datetime.utcnow()
 
     articles = (
         db.query(NewsArticle)
         .filter(
-            NewsArticle.verification_status == "verified",
+            NewsArticle.verification_status == "auto_verified",
             NewsArticle.extraction_status == "completed",
             NewsArticle.duplicate_of_id.is_(None),
+            NewsArticle.event_fingerprint.isnot(None),
+            NewsArticle.event_date.isnot(None),
             NewsArticle.importance_score >= MINIMUM_IMPORTANCE_SCORE,
         )
         .all()
     )
 
-    eligible = [
-        article
-        for article in articles
-        if not eligibility_reasons(article, now)
-    ]
+    eligible = []
 
-    eligible.sort(key=rank_article, reverse=True)
+    for article in articles:
+        if not eligibility_reasons(article, now):
+            eligible.append(article)
 
-    # Start with the five highest-priority unique events.
-    # Importance remains the deciding factor; geography is a
-    # preference and must not displace a materially stronger story.
+    eligible.sort(
+        key=rank_article,
+        reverse=True
+    )
+
     selected = []
+    selected_states = set()
     selected_events = set()
 
     for article in eligible:
-        identity = event_identity(article)
 
-        if identity in selected_events:
+        state = normalize_state(article.state)
+        fingerprint = article.event_fingerprint
+
+        if not state:
+            continue
+
+        if state in selected_states:
+            continue
+
+        if fingerprint in selected_events:
             continue
 
         selected.append(article)
-        selected_events.add(identity)
+        selected_states.add(state)
+        selected_events.add(fingerprint)
 
         if len(selected) == REQUIRED_STORIES:
             break
-
-    # Prefer state diversity only when an alternative is close
-    # to the current fifth story's importance score. This avoids
-    # selecting a weak regional story merely to fill a state.
-    DIVERSITY_SCORE_TOLERANCE = 10
-
-    if len(selected) == REQUIRED_STORIES:
-        selected.sort(key=rank_article, reverse=True)
-
-        for candidate in eligible:
-            if len(selected) < REQUIRED_STORIES:
-                break
-
-            candidate_state = normalize_state(candidate.state)
-            if not candidate_state:
-                continue
-
-            selected_states = {
-                normalize_state(item.state)
-                for item in selected
-            }
-
-            if candidate_state in selected_states:
-                continue
-
-            if event_identity(candidate) in selected_events:
-                continue
-
-            weakest = selected[-1]
-            weakest_score = weakest.importance_score or 0
-            candidate_score = candidate.importance_score or 0
-
-            if candidate_score < weakest_score - DIVERSITY_SCORE_TOLERANCE:
-                # Eligible alternative is too weak to justify
-                # replacing a higher-priority selected story.
-                break
-
-            selected_events.discard(event_identity(weakest))
-            selected.remove(weakest)
-            selected.append(candidate)
-            selected_events.add(event_identity(candidate))
-            selected.sort(key=rank_article, reverse=True)
 
     return selected, len(eligible)
 
@@ -446,11 +402,6 @@ def select_top_five(db: Session):
 # ==================================================
 
 def episode_payload(episode: Episode):
-    stories = sorted(
-        episode.stories,
-        key=lambda item: item.position,
-    )
-
     return {
         "id": episode.id,
         "edition_date": episode.edition_date.isoformat(),
@@ -464,15 +415,18 @@ def episode_payload(episode: Episode):
             episode.updated_at.isoformat()
             if episode.updated_at else None
         ),
-        "selected_count": len(stories),
+        "selected_count": len(episode.stories),
         "required_count": REQUIRED_STORIES,
-        "shortage": max(0, REQUIRED_STORIES - len(stories)),
+        "shortage": max(
+            0,
+            REQUIRED_STORIES - len(episode.stories)
+        ),
         "stories": [
             {
                 "position": item.position,
                 "article": article_payload(item.article),
             }
-            for item in stories
+            for item in episode.stories
         ],
     }
 
@@ -491,7 +445,7 @@ def load_episode(db: Session, episode_id: int):
 
 
 # ==================================================
-# CANDIDATE ENDPOINTS
+# EDITORIAL CANDIDATES
 # ==================================================
 
 @router.get("/candidates")
@@ -502,7 +456,7 @@ def get_candidates(
     limit: int = Query(default=100, ge=1, le=300),
     db: Session = Depends(get_database),
 ):
-    now = utc_now_naive()
+    now = datetime.utcnow()
 
     query = (
         db.query(NewsArticle)
@@ -513,7 +467,9 @@ def get_candidates(
     )
 
     if state:
-        query = query.filter(NewsArticle.state.ilike(state.strip()))
+        query = query.filter(
+            NewsArticle.state.ilike(state.strip())
+        )
 
     if category:
         query = query.filter(
@@ -546,30 +502,33 @@ def get_candidates(
     }
 
 
+# ==================================================
+# STRICTLY ELIGIBLE STORIES
+# ==================================================
+
 @router.get("/eligible")
 def get_eligible_stories(db: Session = Depends(get_database)):
-    now = utc_now_naive()
+    now = datetime.utcnow()
 
     articles = (
         db.query(NewsArticle)
         .filter(
-            NewsArticle.verification_status == "verified",
+            NewsArticle.verification_status == "auto_verified",
             NewsArticle.extraction_status == "completed",
             NewsArticle.importance_score >= MINIMUM_IMPORTANCE_SCORE,
             NewsArticle.duplicate_of_id.is_(None),
+            NewsArticle.event_fingerprint.isnot(None),
+            NewsArticle.event_date.isnot(None),
         )
+        .order_by(NewsArticle.importance_score.desc())
         .all()
     )
 
-    eligible = [
-        article
+    return [
+        article_payload(article)
         for article in articles
         if not eligibility_reasons(article, now)
     ]
-
-    eligible.sort(key=rank_article, reverse=True)
-
-    return [article_payload(article) for article in eligible]
 
 
 # ==================================================
@@ -590,14 +549,14 @@ def get_article_details(
     if not article:
         raise HTTPException(
             status_code=404,
-            detail="Article not found.",
+            detail="Article not found."
         )
 
-    return candidate_payload(article, utc_now_naive())
+    return candidate_payload(article, datetime.utcnow())
 
 
 # ==================================================
-# RETIRED MANUAL VERIFICATION ENDPOINT
+# RETIRED HUMAN VERIFICATION ENDPOINT
 # ==================================================
 
 @router.post("/articles/{article_id}/verify")
@@ -606,8 +565,8 @@ def retired_human_verification(article_id: int):
         status_code=410,
         detail=(
             "Manual verification has been retired. "
-            "Articles pass through automated credibility checks."
-        ),
+            "Articles must pass automated event verification."
+        )
     )
 
 
@@ -619,25 +578,30 @@ def retired_human_verification(article_id: int):
 @router.post("/episodes")
 def generate_episode(db: Session = Depends(get_database)):
     today = date.today()
+
     selected, eligible_count = select_top_five(db)
 
-    existing = (
+    existing_episode = (
         db.query(Episode)
         .filter(Episode.edition_date == today)
         .first()
     )
 
     try:
-        if existing:
-            episode = existing
+        if existing_episode is not None:
+            episode: Episode = existing_episode
+
+            # Replace the previous automatic selection.
             episode.stories.clear()
             db.flush()
+
         else:
             episode = Episode(
                 edition_date=today,
                 title="India in 5 Stories",
                 status="insufficient_stories",
             )
+
             db.add(episode)
             db.flush()
 
@@ -652,26 +616,26 @@ def generate_episode(db: Session = Depends(get_database)):
         if len(selected) == REQUIRED_STORIES:
             validate_story_set(selected)
             episode.status = "ready"
-            message = "Five high-priority stories selected automatically."
+            message = "Five eligible stories selected automatically."
         else:
             episode.status = "insufficient_stories"
             message = (
                 f"Only {len(selected)} of {REQUIRED_STORIES} "
-                "eligible stories qualified. No weak stories were added."
+                "required stories qualified. No weak stories were added."
             )
 
-        # The episode is generated automatically; no manual approval.
+        # Manual approval is no longer part of the workflow.
         episode.approved_at = None
 
         db.commit()
 
         updated = load_episode(db, episode.id)
 
-        selected_states = {
-            normalize_state(article.state)
-            for article in selected
-            if normalize_state(article.state)
-        }
+        if updated is None:
+            raise HTTPException(
+                status_code=500,
+                detail="Episode was saved but could not be reloaded."
+            )
 
         return {
             "status": updated.status,
@@ -679,8 +643,7 @@ def generate_episode(db: Session = Depends(get_database)):
             "eligible_story_count": eligible_count,
             "selected_story_count": len(selected),
             "required_story_count": REQUIRED_STORIES,
-            "shortage": max(0, REQUIRED_STORIES - len(selected)),
-            "distinct_state_count": len(selected_states),
+            "shortage": REQUIRED_STORIES - len(selected),
             "episode": episode_payload(updated),
         }
 
@@ -690,7 +653,7 @@ def generate_episode(db: Session = Depends(get_database)):
 
 
 # ==================================================
-# EPISODE HISTORY
+# GET ALL EPISODES
 # ==================================================
 
 @router.get("/episodes")
@@ -706,8 +669,15 @@ def get_episodes(db: Session = Depends(get_database)):
         .all()
     )
 
-    return [episode_payload(episode) for episode in episodes]
+    return [
+        episode_payload(episode)
+        for episode in episodes
+    ]
 
+
+# ==================================================
+# GET ONE EPISODE
+# ==================================================
 
 @router.get("/episodes/{episode_id}")
 def get_episode(
@@ -716,17 +686,17 @@ def get_episode(
 ):
     episode = load_episode(db, episode_id)
 
-    if not episode:
+    if episode is None:
         raise HTTPException(
             status_code=404,
-            detail="Episode not found.",
+            detail="Episode not found."
         )
 
     return episode_payload(episode)
 
 
 # ==================================================
-# RETIRED MANUAL STORY SELECTION / APPROVAL
+# RETIRED MANUAL STORY SELECTION
 # ==================================================
 
 @router.put("/episodes/{episode_id}/stories")
@@ -736,9 +706,13 @@ def retired_manual_story_selection(episode_id: int):
         detail=(
             "Manual story selection has been retired. "
             "Use POST /selection/episodes/generate."
-        ),
+        )
     )
 
+
+# ==================================================
+# RETIRED MANUAL EPISODE APPROVAL
+# ==================================================
 
 @router.post("/episodes/{episode_id}/approve")
 def retired_episode_approval(episode_id: int):
@@ -747,6 +721,6 @@ def retired_episode_approval(episode_id: int):
         detail=(
             "Manual episode approval has been retired. "
             "Episodes become ready automatically when five "
-            "eligible stories pass the automated selection checks."
-        ),
+            "eligible stories pass all selection checks."
+        )
     )

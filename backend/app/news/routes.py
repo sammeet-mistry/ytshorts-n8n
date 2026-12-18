@@ -10,12 +10,15 @@ from fastapi import (
     Query
 )
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, or_, func
+from sqlalchemy import and_, or_
 
 from app.database import get_database, SessionLocal
 from app.news.models import NewsArticle, EpisodeStory
 from app.news.collector import collect_all_news
-from app.news.scoring import score_articles_batch
+from app.news.scoring import (
+    analyze_articles_batch,
+    calculate_relative_scores,
+)
 from app.news.extraction import extract_article_batch
 
 
@@ -28,11 +31,15 @@ router = APIRouter(prefix="/news", tags=["News Engine"])
 
 scoring_status = {
     "status": "idle",
+    "stage": "idle",
+    "total_analyzed": 0,
     "total_scored": 0,
     "batches_completed": 0,
-    "remaining_unscored": None,
+    "remaining_to_analyze": None,
+    "total_in_pool": 0,
     "batch_size": 5,
-    "error": None
+    "error": None,
+    "last_invalidation_reason": None,
 }
 
 scoring_lock = Lock()
@@ -49,21 +56,92 @@ extraction_status = {
     "remaining_unextracted": None,
     "batch_size": 2,
     "stop_requested": False,
-    "error": None
+    "error": None,
 }
 
 extraction_lock = Lock()
 
 
 # ==================================================
-# SCORING HELPER
+# WORKER CHECKS
 # ==================================================
 
-def process_scoring_batch(db: Session, batch_size: int = 5):
+def scoring_is_running():
+    with scoring_lock:
+        return scoring_status["status"] == "running"
+
+
+def extraction_is_running():
+    with extraction_lock:
+        return extraction_status["status"] == "running"
+
+
+def ensure_dataset_can_change():
+    if scoring_is_running():
+        raise HTTPException(
+            status_code=409,
+            detail="Scoring is running. Wait before changing the article pool.",
+        )
+
+    if extraction_is_running():
+        raise HTTPException(
+            status_code=409,
+            detail="Extraction is running. Wait before changing the article pool.",
+        )
+
+
+# ==================================================
+# SCORE INVALIDATION
+# ==================================================
+
+def invalidate_all_article_scores(db: Session, reason: str):
+    """
+    Clear all analytical dimensions and final relative scores.
+
+    The entire pool must be analysed and ranked again after
+    an article-pool or scoring-input change.
+    """
+
+    db.query(NewsArticle).update(
+        {
+            NewsArticle.public_impact_score: None,
+            NewsArticle.significance_score: None,
+            NewsArticle.recency_score: None,
+            NewsArticle.source_reliability_score: None,
+            NewsArticle.audience_interest_score: None,
+            NewsArticle.importance_score: None,
+            NewsArticle.scoring_reason: None,
+        },
+        synchronize_session=False,
+    )
+
+    total = db.query(NewsArticle).count()
+
+    with scoring_lock:
+        scoring_status.update({
+            "status": "idle",
+            "stage": "analysis_pending",
+            "total_analyzed": 0,
+            "total_scored": 0,
+            "batches_completed": 0,
+            "remaining_to_analyze": total,
+            "total_in_pool": total,
+            "error": None,
+            "last_invalidation_reason": reason,
+        })
+
+
+# ==================================================
+# ANALYSE ONE BATCH
+# ==================================================
+
+def process_analysis_batch(db: Session, batch_size: int = 5):
 
     articles = (
         db.query(NewsArticle)
-        .filter(NewsArticle.importance_score.is_(None))
+        .filter(
+            NewsArticle.public_impact_score.is_(None)
+        )
         .order_by(NewsArticle.collected_at.asc())
         .limit(batch_size)
         .all()
@@ -72,13 +150,15 @@ def process_scoring_batch(db: Session, batch_size: int = 5):
     if not articles:
         remaining = (
             db.query(NewsArticle)
-            .filter(NewsArticle.importance_score.is_(None))
+            .filter(
+                NewsArticle.public_impact_score.is_(None)
+            )
             .count()
         )
 
         return {
-            "articles_scored": 0,
-            "remaining_unscored": remaining
+            "articles_analyzed": 0,
+            "remaining_to_analyze": remaining,
         }
 
     article_data = [
@@ -90,18 +170,17 @@ def process_scoring_batch(db: Session, batch_size: int = 5):
             "latest_update_at": article.latest_update_at,
             "state": article.state,
             "city": article.city,
-            "category": article.category
+            "category": article.category,
         }
         for article in articles
     ]
 
-    results = score_articles_batch(article_data)
+    results = analyze_articles_batch(article_data)
 
     if len(results) != len(articles):
-        raise ValueError("Scoring result count mismatch.")
+        raise ValueError("Analysis result count mismatch.")
 
     for article, result in zip(articles, results):
-
         article.public_impact_score = result["public_impact_score"]
         article.significance_score = result["significance_score"]
         article.recency_score = result["recency_score"]
@@ -114,63 +193,125 @@ def process_scoring_batch(db: Session, batch_size: int = 5):
             "audience_interest_score"
         ]
 
-        article.importance_score = result["importance_score"]
         article.scoring_reason = result.get("scoring_reason")
 
     db.commit()
 
     remaining = (
         db.query(NewsArticle)
-        .filter(NewsArticle.importance_score.is_(None))
+        .filter(
+            NewsArticle.public_impact_score.is_(None)
+        )
         .count()
     )
 
     return {
-        "articles_scored": len(articles),
-        "remaining_unscored": remaining
+        "articles_analyzed": len(articles),
+        "remaining_to_analyze": remaining,
     }
 
 
 # ==================================================
-# AUTOMATIC SCORING WORKER
+# GLOBAL RELATIVE RANKING
+# ==================================================
+
+def finalize_relative_scoring(db: Session):
+    """
+    This runs only after every article has been analysed.
+
+    All articles are ranked together, not batch by batch.
+    """
+
+    articles = (
+        db.query(NewsArticle)
+        .filter(
+            NewsArticle.public_impact_score.isnot(None),
+            NewsArticle.significance_score.isnot(None),
+            NewsArticle.recency_score.isnot(None),
+            NewsArticle.source_reliability_score.isnot(None),
+            NewsArticle.audience_interest_score.isnot(None),
+        )
+        .all()
+    )
+
+    total_articles = db.query(NewsArticle).count()
+
+    if len(articles) != total_articles:
+        raise ValueError(
+            "Cannot perform relative ranking. "
+            f"Only {len(articles)} of {total_articles} articles "
+            "have completed analysis."
+        )
+
+    calculate_relative_scores(articles)
+
+    db.commit()
+
+    return len(articles)
+
+
+# ==================================================
+# AUTOMATIC TWO-STAGE SCORING WORKER
 # ==================================================
 
 def run_automatic_scoring(batch_size: int = 5):
 
     try:
-
+        # STAGE 1: Analyse the entire pool.
         while True:
 
             db = SessionLocal()
 
             try:
-                result = process_scoring_batch(db, batch_size)
+                result = process_analysis_batch(
+                    db,
+                    batch_size,
+                )
 
-                scored = result["articles_scored"]
-                remaining = result["remaining_unscored"]
+                analysed = result["articles_analyzed"]
+                remaining = result["remaining_to_analyze"]
 
             finally:
                 db.close()
 
             with scoring_lock:
+                scoring_status["total_analyzed"] += analysed
+                scoring_status["remaining_to_analyze"] = remaining
 
-                scoring_status["total_scored"] += scored
-
-                if scored > 0:
+                if analysed > 0:
                     scoring_status["batches_completed"] += 1
 
-                scoring_status["remaining_unscored"] = remaining
-
-            if scored == 0 or remaining == 0:
+            if remaining == 0:
                 break
 
+            if analysed == 0:
+                raise RuntimeError(
+                    "Analysis stopped while articles remained unanalysed."
+                )
+
+        # STAGE 2: Compare and rank the complete pool.
         with scoring_lock:
-            scoring_status["status"] = "completed"
+            scoring_status["stage"] = "relative_ranking"
+
+        db = SessionLocal()
+
+        try:
+            ranked_count = finalize_relative_scoring(db)
+        finally:
+            db.close()
+
+        with scoring_lock:
+            scoring_status.update({
+                "status": "completed",
+                "stage": "completed",
+                "total_scored": ranked_count,
+                "remaining_to_analyze": 0,
+            })
 
     except Exception as error:
-
         with scoring_lock:
             scoring_status["status"] = "failed"
+            scoring_status["stage"] = "failed"
             scoring_status["error"] = str(error)
 
 
@@ -182,47 +323,83 @@ def run_automatic_scoring(batch_size: int = 5):
 def start_automatic_scoring(
     background_tasks: BackgroundTasks,
     batch_size: int = Query(default=5, ge=1, le=5),
-    db: Session = Depends(get_database)
+    db: Session = Depends(get_database),
 ):
+
+    if extraction_is_running():
+        raise HTTPException(
+            status_code=409,
+            detail="Wait for extraction to finish before scoring.",
+        )
 
     with scoring_lock:
 
         if scoring_status["status"] == "running":
             return {
                 "status": "already_running",
-                "message": "Automatic scoring is already running."
+                "message": "Scoring is already running.",
             }
 
-        remaining = (
+        total = db.query(NewsArticle).count()
+
+        if total == 0:
+            return {
+                "status": "completed",
+                "message": "There are no articles to analyse.",
+                "total_articles": 0,
+            }
+
+        analysed = (
             db.query(NewsArticle)
-            .filter(NewsArticle.importance_score.is_(None))
+            .filter(
+                NewsArticle.public_impact_score.isnot(None)
+            )
             .count()
         )
 
-        if remaining == 0:
+        # If all articles have already been analysed and ranked,
+        # do not repeat an unnecessary run.
+        completed = (
+            db.query(NewsArticle)
+            .filter(
+                NewsArticle.importance_score.isnot(None)
+            )
+            .count()
+        )
+
+        if analysed == total and completed == total:
             return {
                 "status": "completed",
-                "remaining_unscored": 0
+                "message": "The complete article pool is already ranked.",
+                "total_articles": total,
             }
 
         scoring_status.update({
             "status": "running",
+            "stage": "analysis",
+            "total_analyzed": analysed,
             "total_scored": 0,
             "batches_completed": 0,
-            "remaining_unscored": remaining,
+            "remaining_to_analyze": total - analysed,
+            "total_in_pool": total,
             "batch_size": batch_size,
-            "error": None
+            "error": None,
         })
 
     background_tasks.add_task(
         run_automatic_scoring,
-        batch_size
+        batch_size,
     )
 
     return {
         "status": "started",
+        "stage": "analysis",
         "batch_size": batch_size,
-        "articles_remaining": remaining
+        "total_articles": total,
+        "message": (
+            "All articles will be analysed first. "
+            "Relative ranking will begin only after analysis finishes."
+        ),
     }
 
 
@@ -243,27 +420,51 @@ def get_scoring_progress():
 
 @router.post("/score")
 def score_news(
-    batch_size: int = Query(default=2, ge=1, le=5),
-    db: Session = Depends(get_database)
+    batch_size: int = Query(default=5, ge=1, le=5),
+    db: Session = Depends(get_database),
 ):
 
+    if scoring_is_running():
+        raise HTTPException(
+            status_code=409,
+            detail="Automatic scoring is already running.",
+        )
+
+    if extraction_is_running():
+        raise HTTPException(
+            status_code=409,
+            detail="Wait for extraction to finish before scoring.",
+        )
+
     try:
-        result = process_scoring_batch(db, batch_size)
+        result = process_analysis_batch(db, batch_size)
+
+        remaining = result["remaining_to_analyze"]
+
+        ranked_count = None
+
+        if remaining == 0:
+            ranked_count = finalize_relative_scoring(db)
 
         return {
             "status": "success",
-            "articles_scored": result["articles_scored"],
-            "remaining_unscored": result["remaining_unscored"],
-            "batch_size": batch_size
+            "stage": (
+                "relative_ranking_completed"
+                if ranked_count is not None
+                else "analysis"
+            ),
+            "articles_analyzed": result["articles_analyzed"],
+            "remaining_to_analyze": remaining,
+            "relative_ranking_completed": ranked_count is not None,
+            "total_articles_ranked": ranked_count,
         }
 
     except Exception as error:
-
         db.rollback()
 
         raise HTTPException(
             status_code=503,
-            detail=f"Scoring failed: {str(error)}"
+            detail=f"Scoring failed: {str(error)}",
         )
 
 
@@ -274,39 +475,79 @@ def score_news(
 @router.post("/collect")
 def collect_news(db: Session = Depends(get_database)):
 
-    try:
+    ensure_dataset_can_change()
 
+    try:
         articles = collect_all_news()
 
         saved = 0
+        updated = 0
         duplicates = 0
+
+        scoring_fields = (
+            "title",
+            "source",
+            "summary",
+            "published_at",
+            "latest_update_at",
+        )
+
+        scoring_inputs_changed = False
 
         for article in articles:
 
             existing = (
                 db.query(NewsArticle)
-                .filter(NewsArticle.url == article["url"])
+                .filter(
+                    NewsArticle.url == article["url"]
+                )
                 .first()
             )
 
             if existing:
                 duplicates += 1
+                changed = False
+
+                for field in scoring_fields:
+                    incoming = article.get(field)
+
+                    if (
+                        incoming is not None
+                        and getattr(existing, field) != incoming
+                    ):
+                        setattr(existing, field, incoming)
+                        changed = True
+
+                if changed:
+                    updated += 1
+                    scoring_inputs_changed = True
+
                 continue
 
-            news_article = NewsArticle(
-                title=article["title"],
-                url=article["url"],
-                source=article.get("source"),
-                summary=article.get("summary"),
-                published_at=article.get("published_at"),
-                latest_update_at=article.get("latest_update_at"),
-                verification_status="pending",
-                meaningful_update="unknown",
-                extraction_status="pending"
+            db.add(
+                NewsArticle(
+                    title=article["title"],
+                    url=article["url"],
+                    source=article.get("source"),
+                    summary=article.get("summary"),
+                    published_at=article.get("published_at"),
+                    latest_update_at=article.get("latest_update_at"),
+                    verification_status="pending",
+                    meaningful_update="unknown",
+                    extraction_status="pending",
+                )
             )
 
-            db.add(news_article)
             saved += 1
+            scoring_inputs_changed = True
+
+        if scoring_inputs_changed:
+            db.flush()
+
+            invalidate_all_article_scores(
+                db,
+                reason="Collection added or updated article data.",
+            )
 
         db.commit()
 
@@ -314,18 +555,20 @@ def collect_news(db: Session = Depends(get_database)):
             "status": "success",
             "articles_found": len(articles),
             "saved": saved,
+            "updated": updated,
             "duplicates_skipped": duplicates,
-            "articles_scored": 0,
-            "articles_extracted": 0
+            "scores_invalidated": scoring_inputs_changed,
         }
 
-    except Exception as error:
+    except HTTPException:
+        raise
 
+    except Exception as error:
         db.rollback()
 
         raise HTTPException(
             status_code=500,
-            detail=f"News collection failed: {str(error)}"
+            detail=f"News collection failed: {str(error)}",
         )
 
 
@@ -337,23 +580,26 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
 
     articles = (
         db.query(NewsArticle)
-        .filter(NewsArticle.extraction_status == "pending")
+        .filter(
+            NewsArticle.extraction_status == "pending"
+        )
         .order_by(NewsArticle.collected_at.asc())
         .limit(batch_size)
         .all()
     )
 
     if not articles:
-
         remaining = (
             db.query(NewsArticle)
-            .filter(NewsArticle.extraction_status == "pending")
+            .filter(
+                NewsArticle.extraction_status == "pending"
+            )
             .count()
         )
 
         return {
             "articles_extracted": 0,
-            "remaining_unextracted": remaining
+            "remaining_unextracted": remaining,
         }
 
     article_data = [
@@ -363,7 +609,7 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
             "source": article.source,
             "summary": article.summary,
             "published_at": article.published_at,
-            "latest_update_at": article.latest_update_at
+            "latest_update_at": article.latest_update_at,
         }
         for article in articles
     ]
@@ -373,15 +619,28 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
     if len(results) != len(articles):
         raise ValueError(
             f"Expected {len(articles)} extraction results, "
-            f"but received {len(results)}."
+            f"received {len(results)}."
         )
+
+    scoring_inputs_changed = False
 
     for article, result in zip(articles, results):
 
-        article.state = result.get("state")
-        article.city = result.get("city")
+        new_state = result.get("state")
+        new_city = result.get("city")
+        new_category = result.get("category")
+
+        if (
+            article.state != new_state
+            or article.city != new_city
+            or article.category != new_category
+        ):
+            scoring_inputs_changed = True
+
+        article.state = new_state
+        article.city = new_city
         article.district = result.get("district")
-        article.category = result.get("category")
+        article.category = new_category
 
         article.event_description = result.get(
             "event_description"
@@ -395,7 +654,6 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
             "extraction_confidence"
         )
 
-        # EVENT DATE
         extracted_date = result.get("event_date")
 
         article.event_date = (
@@ -403,7 +661,6 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
             if extracted_date else None
         )
 
-        # EVENT TIME
         extracted_time = result.get("event_time")
 
         article.event_time = (
@@ -411,13 +668,11 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
             if extracted_time else None
         )
 
-        # TIMEZONE
         article.event_timezone = result.get("event_timezone")
 
         if not article.event_time:
             article.event_timezone = None
 
-        # EVIDENCE
         article.event_date_evidence = result.get(
             "event_date_evidence"
         )
@@ -426,22 +681,30 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
             "event_time_evidence"
         )
 
-        # Do not use fake midnight timestamps.
         article.event_at = None
-
         article.extraction_status = "completed"
+
+    if scoring_inputs_changed:
+        db.flush()
+
+        invalidate_all_article_scores(
+            db,
+            reason="Extraction changed article location or category.",
+        )
 
     db.commit()
 
     remaining = (
         db.query(NewsArticle)
-        .filter(NewsArticle.extraction_status == "pending")
+        .filter(
+            NewsArticle.extraction_status == "pending"
+        )
         .count()
     )
 
     return {
         "articles_extracted": len(articles),
-        "remaining_unextracted": remaining
+        "remaining_unextracted": remaining,
     }
 
 
@@ -452,12 +715,9 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
 def run_automatic_extraction(batch_size: int = 2):
 
     try:
-
         while True:
 
-            # Check stop request before starting another batch.
             with extraction_lock:
-
                 if extraction_status["stop_requested"]:
                     extraction_status["status"] = "stopped"
                     break
@@ -465,10 +725,9 @@ def run_automatic_extraction(batch_size: int = 2):
             db = SessionLocal()
 
             try:
-
                 result = process_extraction_batch(
                     db,
-                    batch_size
+                    batch_size,
                 )
 
                 extracted = result["articles_extracted"]
@@ -478,7 +737,6 @@ def run_automatic_extraction(batch_size: int = 2):
                 db.close()
 
             with extraction_lock:
-
                 extraction_status["total_extracted"] += extracted
 
                 if extracted > 0:
@@ -499,7 +757,6 @@ def run_automatic_extraction(batch_size: int = 2):
                 break
 
     except Exception as error:
-
         with extraction_lock:
             extraction_status["status"] = "failed"
             extraction_status["error"] = str(error)
@@ -513,28 +770,35 @@ def run_automatic_extraction(batch_size: int = 2):
 def start_automatic_extraction(
     background_tasks: BackgroundTasks,
     batch_size: int = Query(default=2, ge=1, le=5),
-    db: Session = Depends(get_database)
+    db: Session = Depends(get_database),
 ):
+
+    if scoring_is_running():
+        raise HTTPException(
+            status_code=409,
+            detail="Wait for scoring to finish before extraction.",
+        )
 
     with extraction_lock:
 
         if extraction_status["status"] == "running":
             return {
                 "status": "already_running",
-                "message": "Automatic extraction is already running."
+                "message": "Automatic extraction is already running.",
             }
 
         remaining = (
             db.query(NewsArticle)
-            .filter(NewsArticle.extraction_status == "pending")
+            .filter(
+                NewsArticle.extraction_status == "pending"
+            )
             .count()
         )
 
         if remaining == 0:
             return {
                 "status": "completed",
-                "message": "All articles have already been extracted.",
-                "remaining_unextracted": 0
+                "remaining_unextracted": 0,
             }
 
         extraction_status.update({
@@ -544,19 +808,18 @@ def start_automatic_extraction(
             "remaining_unextracted": remaining,
             "batch_size": batch_size,
             "stop_requested": False,
-            "error": None
+            "error": None,
         })
 
     background_tasks.add_task(
         run_automatic_extraction,
-        batch_size
+        batch_size,
     )
 
     return {
         "status": "started",
-        "message": "Automatic extraction started.",
         "batch_size": batch_size,
-        "articles_remaining": remaining
+        "articles_remaining": remaining,
     }
 
 
@@ -583,7 +846,7 @@ def stop_automatic_extraction():
         if extraction_status["status"] != "running":
             return {
                 "status": extraction_status["status"],
-                "message": "No extraction worker is currently running."
+                "message": "No extraction worker is currently running.",
             }
 
         extraction_status["stop_requested"] = True
@@ -592,7 +855,7 @@ def stop_automatic_extraction():
             "status": "stop_requested",
             "message": (
                 "The current batch will finish before extraction stops."
-            )
+            ),
         }
 
 
@@ -603,16 +866,21 @@ def stop_automatic_extraction():
 @router.post("/extract")
 def extract_news(
     batch_size: int = Query(default=2, ge=1, le=5),
-    db: Session = Depends(get_database)
+    db: Session = Depends(get_database),
 ):
 
     try:
+        if scoring_is_running():
+            raise HTTPException(
+                status_code=409,
+                detail="Wait for scoring to finish before extraction.",
+            )
 
         with extraction_lock:
             if extraction_status["status"] == "running":
                 raise HTTPException(
                     status_code=409,
-                    detail="Automatic extraction is already running."
+                    detail="Automatic extraction is already running.",
                 )
 
         result = process_extraction_batch(db, batch_size)
@@ -621,19 +889,18 @@ def extract_news(
             "status": "success",
             "articles_extracted": result["articles_extracted"],
             "remaining_unextracted": result["remaining_unextracted"],
-            "batch_size": batch_size
+            "batch_size": batch_size,
         }
 
     except HTTPException:
         raise
 
     except Exception as error:
-
         db.rollback()
 
         raise HTTPException(
             status_code=503,
-            detail=f"Extraction failed: {str(error)}"
+            detail=f"Extraction failed: {str(error)}",
         )
 
 
@@ -645,12 +912,17 @@ def extract_news(
 def get_news(
     limit: int = Query(default=50, ge=1, le=200),
     hours: int | None = Query(default=None, ge=1, le=720),
-    db: Session = Depends(get_database)
+    db: Session = Depends(get_database),
 ):
+
     query = db.query(NewsArticle)
 
     if hours is not None:
-        cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=hours)
+        cutoff = (
+            datetime.now(timezone.utc).replace(tzinfo=None)
+            - timedelta(hours=hours)
+        )
+
         query = query.filter(
             or_(
                 NewsArticle.published_at >= cutoff,
@@ -689,11 +961,10 @@ def get_news(
             "category": article.category,
             "importance_score": article.importance_score,
             "extraction_status": article.extraction_status,
-            "verification_status": article.verification_status
+            "verification_status": article.verification_status,
         }
         for article in articles
     ]
-
 
 
 # ==================================================
@@ -701,13 +972,15 @@ def get_news(
 # ==================================================
 
 def cleanup_cutoff(hours: int) -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=hours)
+    return (
+        datetime.now(timezone.utc).replace(tzinfo=None)
+        - timedelta(hours=hours)
+    )
 
 
 def older_than_query(db: Session, hours: int):
     cutoff = cleanup_cutoff(hours)
-    # Use the most recent known publication/update timestamp. Fall back
-    # to collected_at only when neither publisher timestamp is available.
+
     return db.query(NewsArticle).filter(
         or_(
             and_(
@@ -737,11 +1010,22 @@ def preview_news_cleanup(
     older_than_hours: int = Query(default=24, ge=1, le=8760),
     db: Session = Depends(get_database),
 ):
-    protected_ids = db.query(EpisodeStory.article_id).distinct()
-    eligible_query = older_than_query(db, older_than_hours).filter(
+
+    protected_ids = db.query(
+        EpisodeStory.article_id
+    ).distinct()
+
+    eligible_query = older_than_query(
+        db,
+        older_than_hours,
+    ).filter(
         ~NewsArticle.id.in_(protected_ids)
     )
-    protected_count = older_than_query(db, older_than_hours).filter(
+
+    protected_count = older_than_query(
+        db,
+        older_than_hours,
+    ).filter(
         NewsArticle.id.in_(protected_ids)
     ).count()
 
@@ -760,41 +1044,75 @@ def cleanup_news(
     confirm: bool = Query(default=False),
     db: Session = Depends(get_database),
 ):
+
+    ensure_dataset_can_change()
+
     if not confirm:
         raise HTTPException(
             status_code=400,
             detail="Set confirm=true after reviewing the cleanup preview.",
         )
 
-    protected_ids = db.query(EpisodeStory.article_id).distinct()
-    query = older_than_query(db, older_than_hours).filter(
+    protected_ids = db.query(
+        EpisodeStory.article_id
+    ).distinct()
+
+    query = older_than_query(
+        db,
+        older_than_hours,
+    ).filter(
         ~NewsArticle.id.in_(protected_ids)
     )
-    deleted_count = query.delete(synchronize_session=False)
+
+    deleted_count = query.delete(
+        synchronize_session=False
+    )
+
+    if deleted_count > 0:
+        invalidate_all_article_scores(
+            db,
+            reason=(
+                f"Cleanup deleted {deleted_count} articles "
+                f"older than {older_than_hours} hours."
+            ),
+        )
+
     db.commit()
 
     return {
         "status": "success",
         "deleted_articles": deleted_count,
         "older_than_hours": older_than_hours,
-        "message": f"Deleted {deleted_count} old articles. Episode-linked articles were preserved.",
+        "scores_invalidated": deleted_count > 0,
+        "remaining_articles_to_analyse": (
+            db.query(NewsArticle).count()
+            if deleted_count > 0 else 0
+        ),
+        "message": (
+            f"Deleted {deleted_count} old articles. "
+            "Episode-linked articles were preserved."
+        ),
     }
 
 
 # ==================================================
-# GET TOP SCORED NEWS
+# GET TOP RANKED NEWS
 # ==================================================
 
 @router.get("/top")
 def get_top_news(
     limit: int = Query(default=20, ge=1, le=100),
-    db: Session = Depends(get_database)
+    db: Session = Depends(get_database),
 ):
 
     articles = (
         db.query(NewsArticle)
-        .filter(NewsArticle.importance_score.isnot(None))
-        .order_by(NewsArticle.importance_score.desc())
+        .filter(
+            NewsArticle.importance_score.isnot(None)
+        )
+        .order_by(
+            NewsArticle.importance_score.desc()
+        )
         .limit(limit)
         .all()
     )
@@ -808,7 +1126,7 @@ def get_top_news(
             "city": article.city,
             "category": article.category,
             "importance_score": article.importance_score,
-            "scoring_reason": article.scoring_reason
+            "scoring_reason": article.scoring_reason,
         }
         for article in articles
     ]
@@ -825,26 +1143,42 @@ def news_stats(db: Session = Depends(get_database)):
 
     scored = (
         db.query(NewsArticle)
-        .filter(NewsArticle.importance_score.isnot(None))
+        .filter(
+            NewsArticle.importance_score.isnot(None)
+        )
+        .count()
+    )
+
+    analysed = (
+        db.query(NewsArticle)
+        .filter(
+            NewsArticle.public_impact_score.isnot(None)
+        )
         .count()
     )
 
     extracted = (
         db.query(NewsArticle)
-        .filter(NewsArticle.extraction_status == "completed")
+        .filter(
+            NewsArticle.extraction_status == "completed"
+        )
         .count()
     )
 
     unextracted = (
         db.query(NewsArticle)
-        .filter(NewsArticle.extraction_status == "pending")
+        .filter(
+            NewsArticle.extraction_status == "pending"
+        )
         .count()
     )
 
     return {
         "total_articles": total,
+        "analysed_articles": analysed,
         "scored_articles": scored,
+        "unanalysed_articles": total - analysed,
         "unscored_articles": total - scored,
         "extracted_articles": extracted,
-        "unextracted_articles": unextracted
+        "unextracted_articles": unextracted,
     }

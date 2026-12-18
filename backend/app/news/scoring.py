@@ -7,7 +7,8 @@ from app.config import settings
 
 
 # =====================================================
-# EDITORIAL SCORING RUBRIC — TOTAL 100
+# ANALYSIS DIMENSIONS
+# These are analytical signals, NOT final article scores.
 # =====================================================
 
 SCORE_LIMITS = {
@@ -15,53 +16,42 @@ SCORE_LIMITS = {
     "significance_score": 20,
     "recency_score": 20,
     "source_reliability_score": 20,
-    "audience_interest_score": 15
+    "audience_interest_score": 15,
 }
 
 
 SCORING_GUIDELINES = """
+Analyse the following dimensions carefully.
+
 PUBLIC IMPACT — 0 TO 25
-0-5: Very limited impact on a few individuals.
-6-10: Localised impact on a small community.
-11-15: Meaningful impact on a city, district or sizeable group.
-16-20: Major impact on a state or large population.
-21-25: Widespread national impact or serious consequences.
+Assess how many people, communities, institutions or regions
+are affected and how serious the consequences are.
 
 NATIONAL/STATE SIGNIFICANCE — 0 TO 20
-0-4: Routine or minor development.
-5-8: Moderately relevant local development.
-9-12: Important development for a district or city.
-13-16: Major state-level development.
-17-20: Major national development or historically significant event.
+Assess the importance of the actual development to India,
+a state, a district or a city.
 
 RECENCY — 0 TO 20
 Use the supplied publication and update timestamps.
-20: Published or meaningfully updated within the last 6 hours.
-16-19: Within 6-12 hours.
-11-15: Within 12-18 hours.
-6-10: Within 18-24 hours.
-1-5: Older than 24 hours or unclear recency.
-0: Clearly outdated coverage with no meaningful new development.
-
-Do not confuse the original event date with the publication date.
-Do not award a high recency score simply because an old event
-has been republished without a meaningful update.
+Do not confuse the event date with the publication date.
+Old events republished without meaningful updates should not
+receive high recency assessments.
 
 SOURCE RELIABILITY — 0 TO 20
-17-20: Established publication or official source.
-13-16: Recognised regional or digital news organisation.
-9-12: Source with limited information or uncertain reputation.
-5-8: Weak sourcing or insufficient supporting information.
-0-4: Unclear, highly questionable or unsupported source.
-
-Do not claim independent corroboration unless it is supplied.
+Assess the credibility of the supplied publication or source.
+Do not assume independent corroboration unless supplied.
 
 AUDIENCE INTEREST — 0 TO 15
-0-3: Little general audience interest.
-4-6: Limited interest within a small locality or specialist group.
-7-9: Relevant to a broad regional audience.
-10-12: Strong public interest or compelling development.
-13-15: Exceptional interest, urgency or widespread relevance.
+Assess the likely public relevance, urgency and interest
+of the actual development.
+
+IMPORTANT:
+These five values are analytical signals only.
+Do not calculate a final importance score.
+Do not rank articles against one another in this stage.
+Do not automatically reward dramatic headlines.
+Do not invent facts, statistics, locations or sources.
+If information is insufficient, assess conservatively.
 """
 
 
@@ -70,8 +60,6 @@ AUDIENCE INTEREST — 0 TO 15
 # =====================================================
 
 def extract_json(content):
-    """Extract valid JSON from the model response."""
-
     if not content or not content.strip():
         raise ValueError("Qwen returned an empty response.")
 
@@ -81,7 +69,7 @@ def extract_json(content):
         r"^```(?:json)?\s*",
         "",
         content,
-        flags=re.IGNORECASE
+        flags=re.IGNORECASE,
     )
 
     content = re.sub(r"\s*```$", "", content)
@@ -91,11 +79,7 @@ def extract_json(content):
     except json.JSONDecodeError:
         pass
 
-    match = re.search(
-        r"\{.*\}",
-        content,
-        re.DOTALL
-    )
+    match = re.search(r"\{.*\}", content, re.DOTALL)
 
     if match:
         try:
@@ -109,21 +93,18 @@ def extract_json(content):
 
 
 # =====================================================
-# SCORE VALIDATION
+# ANALYSIS VALIDATION
 # =====================================================
 
-def validate_score(result, index):
-    """Validate one article's component scores and total."""
-
+def validate_analysis(result, index):
     if not isinstance(result, dict):
         raise ValueError(
-            f"Invalid scoring result at index {index}."
+            f"Invalid analysis result at index {index}."
         )
 
-    scores = {}
+    validated = {}
 
     for field, maximum in SCORE_LIMITS.items():
-
         value = result.get(field)
 
         if isinstance(value, bool) or not isinstance(
@@ -136,97 +117,64 @@ def validate_score(result, index):
 
         if not 0 <= value <= maximum:
             raise ValueError(
-                f"Score '{field}' is outside its allowed range "
+                f"'{field}' is outside its allowed range "
                 f"for article {index + 1}."
             )
 
-        scores[field] = round(value)
+        validated[field] = round(value)
 
-    scores["importance_score"] = sum(
-        scores[field]
-        for field in SCORE_LIMITS
-    )
-
-    scores["scoring_reason"] = str(
+    validated["scoring_reason"] = str(
         result.get("scoring_reason", "")
     ).strip()[:1000]
 
-    return scores
+    return validated
 
 
 # =====================================================
-# PROMPT BUILDER
+# ANALYSIS PROMPT
 # =====================================================
 
-def build_scoring_prompt(articles):
-    """Build a consistent scoring prompt."""
-
+def build_analysis_prompt(articles):
     article_count = len(articles)
 
     return f"""
 /no_think
 
-You are the priority-scoring engine for INDIA IN 5 STORIES.
+You are the news analysis engine for INDIA IN 5 STORIES.
 
-Your task is to identify which Indian news developments deserve
-the highest priority for an automated YouTube Shorts news channel.
+Your job is to analyse the actual news developments supplied
+to you. This is the FIRST stage of a two-stage process.
 
-You are NOT writing an editorial article.
-You are NOT selecting stories yet.
-You are scoring each supplied article independently.
+Analyse exactly {article_count} articles.
 
-Evaluate exactly {article_count} articles.
+The system will later compare the complete analysed news pool
+and assign relative marks. You must NOT assign final rankings
+or final importance scores now.
 
-SCORING CRITERIA:
+ANALYSIS DIMENSIONS:
 
 {SCORING_GUIDELINES}
 
-IMPORTANT SCORING RULES:
+RULES:
 
-1. Score the actual development, not just the headline wording.
-
-2. A dramatic headline does not automatically make a story important.
-
-3. Do not give every article a high score.
-
-4. Routine announcements, minor incidents and ordinary updates
-   should receive appropriately low scores.
-
-5. Nationally important developments should generally outrank
-   routine local developments.
-
-6. Serious state-level developments can still receive high scores.
-
-7. Do not confuse publication date with event date.
-
-8. Use the supplied timestamps to assess recency.
-
-9. If the event date is unclear, do not invent one.
-
-10. Evaluate source reliability separately from public impact.
-
-11. Do not assume multiple publications have independently
-    corroborated an event unless that information is supplied.
-
-12. Do not invent facts, statistics, locations or sources.
-
-13. If information is insufficient, score conservatively and
-    explain the uncertainty.
-
-14. Preserve the exact input order.
-
-15. Return one result for every input article.
-
-16. All component scores must be integers.
-
-17. importance_score must be the sum of the five components.
-    Do not calculate or return a different total.
+1. Analyse the actual event, not just its headline.
+2. Distinguish routine updates from genuinely important events.
+3. Consider public impact and geographical significance.
+4. Consider the supplied publication and update timestamps.
+5. Evaluate source reliability separately.
+6. Do not assume facts that are not supplied.
+7. Do not invent corroboration.
+8. Do not rank articles against each other in this stage.
+9. Do not calculate a final total.
+10. Return exactly one analysis result per article.
+11. Preserve the original article order.
+12. All five analytical values must be integers.
 
 ARTICLES:
 
 {json.dumps(articles, ensure_ascii=False, default=str)}
 
-RETURN ONLY THIS JSON STRUCTURE:
+RETURN ONLY THIS JSON:
 
 {{
     "results": [
@@ -236,7 +184,7 @@ RETURN ONLY THIS JSON STRUCTURE:
             "recency_score": 0,
             "source_reliability_score": 0,
             "audience_interest_score": 0,
-            "scoring_reason": "Short factual explanation"
+            "scoring_reason": "Short factual analysis"
         }}
     ]
 }}
@@ -244,13 +192,11 @@ RETURN ONLY THIS JSON STRUCTURE:
 
 
 # =====================================================
-# MODEL REQUEST
+# QWEN ANALYSIS REQUEST
 # =====================================================
 
-def call_scoring_model(articles):
-    """Send a batch of articles to local Qwen."""
-
-    prompt = build_scoring_prompt(articles)
+def call_analysis_model(articles):
+    prompt = build_analysis_prompt(articles)
 
     try:
         response = client.chat(
@@ -259,20 +205,20 @@ def call_scoring_model(articles):
             format="json",
             options={
                 "temperature": 0,
-                "num_ctx": 4096,
-                "num_predict": 2048
+                "num_ctx": 8192,
+                "num_predict": 4096,
             },
             messages=[
                 {
                     "role": "user",
-                    "content": prompt
+                    "content": prompt,
                 }
-            ]
+            ],
         )
 
     except Exception as error:
         raise RuntimeError(
-            f"Ollama scoring request failed: {error}"
+            f"Ollama analysis request failed: {error}"
         ) from error
 
     content = (
@@ -280,11 +226,10 @@ def call_scoring_model(articles):
     )
 
     if not content.strip():
-
         done_reason = getattr(
             response,
             "done_reason",
-            "unknown"
+            "unknown",
         )
 
         raise ValueError(
@@ -304,7 +249,7 @@ def call_scoring_model(articles):
 
     if len(results) != len(articles):
         raise ValueError(
-            f"Expected {len(articles)} scores, "
+            f"Expected {len(articles)} analyses, "
             f"received {len(results)}."
         )
 
@@ -312,100 +257,162 @@ def call_scoring_model(articles):
 
 
 # =====================================================
-# SINGLE ARTICLE FALLBACK
+# BATCH ANALYSIS
 # =====================================================
 
-def score_single_article(article, index):
-    """Score one article independently if batch scoring fails."""
-
-    print(f"Retrying article {index + 1} individually...")
-
-    results = call_scoring_model([article])
-
-    if len(results) != 1:
-        raise ValueError("Individual scoring returned an invalid count.")
-
-    return validate_score(results[0], index)
-
-
-# =====================================================
-# BATCH SCORING ENGINE
-# =====================================================
-
-def score_articles_batch(articles):
+def analyze_articles_batch(articles):
     """
-    Score multiple news articles using local Qwen.
+    Analyse articles independently.
 
-    Returns one validated score dictionary per article,
-    preserving the original input order.
+    No final importance score is calculated here.
     """
 
     if not articles:
         return []
 
-    article_count = len(articles)
-
     print(
-        f"\\nStarting Qwen scoring for {article_count} articles..."
+        f"\nAnalysing {len(articles)} news articles..."
     )
 
-    validated_results = []
-
     try:
-        raw_results = call_scoring_model(articles)
+        raw_results = call_analysis_model(articles)
 
-        for index, result in enumerate(raw_results):
-
-            scores = validate_score(result, index)
-
-            validated_results.append(scores)
-
-            print(
-                f"Article {index + 1}: "
-                f"{scores['importance_score']}/100"
-            )
+        results = [
+            validate_analysis(result, index)
+            for index, result in enumerate(raw_results)
+        ]
 
     except Exception as batch_error:
-
         print(
-            f"Batch scoring failed: {batch_error}"
+            f"Batch analysis failed: {batch_error}"
         )
 
         print(
-            "Switching to individual article scoring..."
+            "Retrying articles individually..."
         )
 
-        validated_results = []
+        results = []
 
         for index, article in enumerate(articles):
-
             try:
-                scores = score_single_article(
-                    article,
-                    index
-                )
+                raw = call_analysis_model([article])
 
-                validated_results.append(scores)
+                if len(raw) != 1:
+                    raise ValueError(
+                        "Individual analysis returned invalid count."
+                    )
 
-                print(
-                    f"Article {index + 1}: "
-                    f"{scores['importance_score']}/100"
+                results.append(
+                    validate_analysis(raw[0], index)
                 )
 
             except Exception as error:
-
-                print(
-                    f"Article {index + 1} failed: {error}"
-                )
-
-                # Do not invent a score for failed articles.
                 raise RuntimeError(
-                    f"Scoring failed for article {index + 1}. "
-                    "The batch cannot be considered complete."
+                    f"Analysis failed for article {index + 1}: "
+                    f"{error}"
                 ) from error
 
     print(
-        f"Successfully scored {len(validated_results)} articles."
+        f"Successfully analysed {len(results)} articles."
     )
 
-    return validated_results
+    return results
+
+
+# =====================================================
+# RELATIVE MARKING
+# =====================================================
+
+def calculate_relative_scores(articles):
+    """
+    Calculate final scores by comparing every analysed article
+    in the complete pool.
+
+    First calculate an analytical priority index.
+    Then convert each article's position into a percentile score.
+
+    Highest-ranked article: 100
+    Lowest-ranked article: 0
+    Tied articles: same average-rank score
+    Single article: 100
+    """
+
+    if not articles:
+        return []
+
+    required_fields = list(SCORE_LIMITS.keys())
+
+    for article in articles:
+        for field in required_fields:
+            if getattr(article, field, None) is None:
+                raise ValueError(
+                    f"Article {article.id} has not been fully analysed. "
+                    f"Missing {field}."
+                )
+
+    # The analytical dimensions retain their original weights.
+    # This index is only used to establish relative ordering.
+    def priority_index(article):
+        return sum(
+            getattr(article, field)
+            for field in required_fields
+        )
+
+    ranked = sorted(
+        articles,
+        key=lambda article: (
+            priority_index(article),
+            article.id,
+        ),
+        reverse=True,
+    )
+
+    total = len(ranked)
+
+    if total == 1:
+        ranked[0].importance_score = 100
+        return ranked
+
+    # Equal analytical totals receive equal relative marks.
+    index = 0
+
+    while index < total:
+        current_value = priority_index(ranked[index])
+
+        tie_end = index
+
+        while (
+            tie_end + 1 < total
+            and priority_index(ranked[tie_end + 1]) == current_value
+        ):
+            tie_end += 1
+
+        # Average rank of all tied articles.
+        average_rank = (index + tie_end) / 2
+
+        relative_score = round(
+            100 * (total - 1 - average_rank) / (total - 1)
+        )
+
+        for tied_index in range(index, tie_end + 1):
+            ranked[tied_index].importance_score = relative_score
+
+        index = tie_end + 1
+
+    return ranked
+
+
+# =====================================================
+# BACKWARD-COMPATIBILITY ALIAS
+# =====================================================
+
+def score_articles_batch(articles):
+    """
+    Keep the old function name available for any existing
+    code that imports it.
+
+    It now performs analysis only. Relative scoring must be
+    performed after the complete article pool is analysed.
+    """
+
+    return analyze_articles_batch(articles)
