@@ -40,7 +40,6 @@ def normalize_text(value):
         "explosions": "blast",
         "colliery": "mine",
         "coalfield": "mine",
-        "bengal": "west bengal",
     }
 
     words = [aliases.get(word, word) for word in value.split()]
