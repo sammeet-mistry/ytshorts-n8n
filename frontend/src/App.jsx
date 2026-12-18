@@ -11,7 +11,7 @@ import {
   getArticles, getCandidates, getEventGroups, getNewsStats,
   getScoringProgress, getExtractionProgress, getTopNews,
   collectNews, startScoring, startExtraction, analyzeEvents,
-  stopExtraction
+  stopExtraction, previewNewsCleanup, deleteOldNews
 } from "./services/api";
 import "./App.css";
 
@@ -118,6 +118,10 @@ export default function App() {
   const [scoring, setScoring] = useState(null);
   const [extraction, setExtraction] = useState(null);
   const [search, setSearch] = useState("");
+  const [newsHours, setNewsHours] = useState("24");
+  const [cleanupHours, setCleanupHours] = useState("24");
+  const [cleanupPreview, setCleanupPreview] = useState(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [busy, setBusy] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -127,7 +131,7 @@ export default function App() {
   const refreshData = useCallback(async () => {
     const results = await Promise.allSettled([
       getNewsStats(),
-      getArticles(),
+      getArticles(Number(newsHours) || null),
       getTopNews(),
       getEventGroups(),
       getCandidates(),
@@ -156,7 +160,7 @@ export default function App() {
     }
 
     setLoading(false);
-  }, []);
+  }, [newsHours]);
 
   useEffect(() => {
     refreshData();
@@ -347,9 +351,57 @@ export default function App() {
                   <ArrowDownToLine size={17} /> Collect news
                 </button>
               </div>
-              <div className="toolbar">
+              <div className="toolbar newsroom-toolbar">
                 <div className="search-box"><Search size={17} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search title, source or state..." /></div>
-                <span className="result-count">{filteredArticles.length} articles</span>
+                <div className="newsroom-filters">
+                  <label className="filter-control">Show
+                    <select value={newsHours} onChange={(e) => setNewsHours(e.target.value)}>
+                      <option value="24">Last 24 hours</option>
+                      <option value="1">Last hour</option>
+                      <option value="6">Last 6 hours</option>
+                      <option value="12">Last 12 hours</option>
+                      <option value="48">Last 48 hours</option>
+                      <option value="168">Last 7 days</option>
+                      <option value="">All stored news</option>
+                    </select>
+                  </label>
+                  <span className="result-count">{filteredArticles.length} articles</span>
+                </div>
+              </div>
+              <div className="panel cleanup-panel">
+                <div className="cleanup-copy">
+                  <strong>Clear older news</strong>
+                  <span>Delete articles older than the selected age. Articles used in generated episodes are always protected.</span>
+                </div>
+                <div className="cleanup-actions">
+                  <label className="filter-control">Delete older than
+                    <select value={cleanupHours} onChange={(e) => { setCleanupHours(e.target.value); setCleanupPreview(null); setShowDeleteConfirm(false); }}>
+                      <option value="1">1 hour</option>
+                      <option value="6">6 hours</option>
+                      <option value="12">12 hours</option>
+                      <option value="24">24 hours</option>
+                      <option value="48">48 hours</option>
+                      <option value="168">7 days</option>
+                      <option value="720">30 days</option>
+                    </select>
+                  </label>
+                  <button className="button button-secondary" disabled={!!busy} onClick={async () => {
+                    setBusy("cleanup-preview"); setError(""); setNotice("");
+                    try { setCleanupPreview(await previewNewsCleanup(Number(cleanupHours))); setShowDeleteConfirm(false); }
+                    catch (err) { setError(err.message || "Could not preview cleanup."); }
+                    finally { setBusy(""); }
+                  }}>{busy === "cleanup-preview" ? <LoaderCircle className="spin" size={15} /> : <Search size={15} />} Preview</button>
+                  <button className="button button-danger" disabled={!!busy || !cleanupPreview?.deletable_articles} onClick={() => setShowDeleteConfirm(true)}>Delete old news</button>
+                </div>
+                {cleanupPreview && <div className="cleanup-preview">
+                  <span><strong>{cleanupPreview.deletable_articles}</strong> articles will be deleted</span>
+                  <span><strong>{cleanupPreview.protected_episode_articles}</strong> episode-linked articles will be kept</span>
+                  {showDeleteConfirm && <div className="cleanup-confirm">
+                    <span>Confirm permanent deletion of {cleanupPreview.deletable_articles} articles?</span>
+                    <button className="button button-danger" disabled={!!busy} onClick={() => runAction("cleanup", () => deleteOldNews(Number(cleanupHours)), "Old news deleted.")}>Yes, delete permanently</button>
+                    <button className="button button-secondary" onClick={() => setShowDeleteConfirm(false)}>Cancel</button>
+                  </div>}
+                </div>}
               </div>
               <div className="panel table-panel">
                 {loading ? <EmptyState message="Loading articles..." /> : filteredArticles.length === 0 ? <EmptyState message="No matching articles found." /> : (
