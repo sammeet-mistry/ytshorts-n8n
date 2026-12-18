@@ -1,5 +1,6 @@
 
 import json
+import math
 import re
 
 from app.ai.service import client
@@ -7,8 +8,7 @@ from app.config import settings
 
 
 # =====================================================
-# ANALYSIS DIMENSIONS
-# These are analytical signals, NOT final article scores.
+# CONFIGURATION
 # =====================================================
 
 SCORE_LIMITS = {
@@ -19,40 +19,81 @@ SCORE_LIMITS = {
     "audience_interest_score": 15,
 }
 
+REQUIRED_FIELDS = tuple(SCORE_LIMITS.keys())
 
-SCORING_GUIDELINES = """
-Analyse the following dimensions carefully.
+MODEL_KEEP_ALIVE = "10m"
+MODEL_CONTEXT_SIZE = 4096
+MAX_SUMMARY_LENGTH = 1200
 
-PUBLIC IMPACT — 0 TO 25
-Assess how many people, communities, institutions or regions
-are affected and how serious the consequences are.
+# Number of attempts for a single article.
+SINGLE_ARTICLE_RETRIES = 2
 
-NATIONAL/STATE SIGNIFICANCE — 0 TO 20
-Assess the importance of the actual development to India,
-a state, a district or a city.
+# Number of attempts for a batch before splitting it.
+BATCH_RETRIES = 1
 
-RECENCY — 0 TO 20
-Use the supplied publication and update timestamps.
-Do not confuse the event date with the publication date.
-Old events republished without meaningful updates should not
-receive high recency assessments.
 
-SOURCE RELIABILITY — 0 TO 20
-Assess the credibility of the supplied publication or source.
-Do not assume independent corroboration unless supplied.
+# =====================================================
+# STRUCTURED OUTPUT SCHEMA
+# =====================================================
 
-AUDIENCE INTEREST — 0 TO 15
-Assess the likely public relevance, urgency and interest
-of the actual development.
+def build_response_schema(article_count):
 
-IMPORTANT:
-These five values are analytical signals only.
-Do not calculate a final importance score.
-Do not rank articles against one another in this stage.
-Do not automatically reward dramatic headlines.
-Do not invent facts, statistics, locations or sources.
-If information is insufficient, assess conservatively.
-"""
+    properties = {
+        field: {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": maximum,
+        }
+        for field, maximum in SCORE_LIMITS.items()
+    }
+
+    properties["scoring_reason"] = {
+        "type": "string"
+    }
+
+    result_schema = {
+        "type": "object",
+        "properties": properties,
+        "required": list(REQUIRED_FIELDS) + ["scoring_reason"],
+        "additionalProperties": False,
+    }
+
+    return {
+        "type": "object",
+        "properties": {
+            "results": {
+                "type": "array",
+                "items": result_schema,
+                "minItems": article_count,
+                "maxItems": article_count,
+            }
+        },
+        "required": ["results"],
+        "additionalProperties": False,
+    }
+
+
+# =====================================================
+# INPUT PREPARATION
+# =====================================================
+
+def prepare_article(article):
+
+    summary = article.get("summary")
+
+    if summary:
+        summary = str(summary).strip()[:MAX_SUMMARY_LENGTH]
+
+    return {
+        "title": str(article.get("title") or "")[:500],
+        "source": str(article.get("source") or "")[:200],
+        "summary": summary or "",
+        "published_at": str(article.get("published_at") or ""),
+        "latest_update_at": str(article.get("latest_update_at") or ""),
+        "state": str(article.get("state") or ""),
+        "city": str(article.get("city") or ""),
+        "category": str(article.get("category") or ""),
+    }
 
 
 # =====================================================
@@ -60,10 +101,11 @@ If information is insufficient, assess conservatively.
 # =====================================================
 
 def extract_json(content):
-    if not content or not content.strip():
+
+    if not content or not str(content).strip():
         raise ValueError("Qwen returned an empty response.")
 
-    content = content.strip()
+    content = str(content).strip()
 
     content = re.sub(
         r"^```(?:json)?\s*",
@@ -79,283 +121,423 @@ def extract_json(content):
     except json.JSONDecodeError:
         pass
 
-    match = re.search(r"\{.*\}", content, re.DOTALL)
+    # Recovery for a response containing surrounding text.
+    object_match = re.search(
+        r"\{.*\}",
+        content,
+        re.DOTALL,
+    )
 
-    if match:
+    if object_match:
         try:
-            return json.loads(match.group(0))
+            return json.loads(object_match.group(0))
         except json.JSONDecodeError:
             pass
 
     raise ValueError(
-        f"Invalid JSON returned by Qwen: {content[:1000]}"
+        f"Qwen returned invalid JSON: {content[:700]}"
     )
 
 
 # =====================================================
-# ANALYSIS VALIDATION
+# RESPONSE VALIDATION
 # =====================================================
 
-def validate_analysis(result, index):
-    if not isinstance(result, dict):
-        raise ValueError(
-            f"Invalid analysis result at index {index}."
-        )
-
-    validated = {}
-
-    for field, maximum in SCORE_LIMITS.items():
-        value = result.get(field)
-
-        if isinstance(value, bool) or not isinstance(
-            value, (int, float)
-        ):
-            raise ValueError(
-                f"Invalid or missing field '{field}' "
-                f"for article {index + 1}."
-            )
-
-        if not 0 <= value <= maximum:
-            raise ValueError(
-                f"'{field}' is outside its allowed range "
-                f"for article {index + 1}."
-            )
-
-        validated[field] = round(value)
-
-    validated["scoring_reason"] = str(
-        result.get("scoring_reason", "")
-    ).strip()[:1000]
-
-    return validated
-
-
-# =====================================================
-# ANALYSIS PROMPT
-# =====================================================
-
-def build_analysis_prompt(articles):
-    article_count = len(articles)
-
-    return f"""
-/no_think
-
-You are the news analysis engine for INDIA IN 5 STORIES.
-
-Your job is to analyse the actual news developments supplied
-to you. This is the FIRST stage of a two-stage process.
-
-Analyse exactly {article_count} articles.
-
-The system will later compare the complete analysed news pool
-and assign relative marks. You must NOT assign final rankings
-or final importance scores now.
-
-ANALYSIS DIMENSIONS:
-
-{SCORING_GUIDELINES}
-
-RULES:
-
-1. Analyse the actual event, not just its headline.
-2. Distinguish routine updates from genuinely important events.
-3. Consider public impact and geographical significance.
-4. Consider the supplied publication and update timestamps.
-5. Evaluate source reliability separately.
-6. Do not assume facts that are not supplied.
-7. Do not invent corroboration.
-8. Do not rank articles against each other in this stage.
-9. Do not calculate a final total.
-10. Return exactly one analysis result per article.
-11. Preserve the original article order.
-12. All five analytical values must be integers.
-
-ARTICLES:
-
-{json.dumps(articles, ensure_ascii=False, default=str)}
-
-RETURN ONLY THIS JSON:
-
-{{
-    "results": [
-        {{
-            "public_impact_score": 0,
-            "significance_score": 0,
-            "recency_score": 0,
-            "source_reliability_score": 0,
-            "audience_interest_score": 0,
-            "scoring_reason": "Short factual analysis"
-        }}
-    ]
-}}
-"""
-
-
-# =====================================================
-# QWEN ANALYSIS REQUEST
-# =====================================================
-
-def call_analysis_model(articles):
-    prompt = build_analysis_prompt(articles)
-
-    try:
-        response = client.chat(
-            model=settings.OLLAMA_MODEL,
-            think=False,
-            format="json",
-            options={
-                "temperature": 0,
-                "num_ctx": 8192,
-                "num_predict": 4096,
-            },
-            messages=[
-                {
-                    "role": "user",
-                    "content": prompt,
-                }
-            ],
-        )
-
-    except Exception as error:
-        raise RuntimeError(
-            f"Ollama analysis request failed: {error}"
-        ) from error
-
-    content = (
-        getattr(response.message, "content", "") or ""
-    )
-
-    if not content.strip():
-        done_reason = getattr(
-            response,
-            "done_reason",
-            "unknown",
-        )
-
-        raise ValueError(
-            "Qwen returned an empty response. "
-            f"Completion reason: {done_reason}."
-        )
-
-    data = extract_json(content)
+def normalise_results(data, expected_count):
 
     if not isinstance(data, dict):
-        raise ValueError("Qwen response must be a JSON object.")
+        raise ValueError(
+            "Qwen response must be a JSON object."
+        )
 
     results = data.get("results")
 
     if not isinstance(results, list):
-        raise ValueError("Qwen response has no valid results list.")
-
-    if len(results) != len(articles):
         raise ValueError(
-            f"Expected {len(articles)} analyses, "
+            "Qwen response does not contain a valid results array. "
+            f"Returned keys: {list(data.keys())}"
+        )
+
+    if len(results) != expected_count:
+        raise ValueError(
+            f"Expected {expected_count} results, "
             f"received {len(results)}."
         )
 
     return results
 
 
+def validate_analysis(result, index):
+
+    if not isinstance(result, dict):
+        raise ValueError(
+            f"Invalid result object for article {index + 1}."
+        )
+
+    validated = {}
+
+    for field, maximum in SCORE_LIMITS.items():
+
+        value = result.get(field)
+
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError(
+                f"Invalid or missing {field} "
+                f"for article {index + 1}."
+            )
+
+        if not 0 <= value <= maximum:
+            raise ValueError(
+                f"{field} must be between 0 and {maximum}."
+            )
+
+        validated[field] = round(value)
+
+    validated["scoring_reason"] = str(
+        result.get("scoring_reason", "")
+    ).strip()[:500]
+
+    return validated
+
+
 # =====================================================
-# BATCH ANALYSIS
+# PROMPT
 # =====================================================
 
-def analyze_articles_batch(articles):
-    """
-    Analyse articles independently.
+def build_analysis_prompt(articles):
 
-    No final importance score is calculated here.
-    """
+    compact_articles = [
+        prepare_article(article)
+        for article in articles
+    ]
+
+    article_count = len(compact_articles)
+
+    return f"""
+/no_think
+
+You are the editorial analysis engine for INDIA IN 5 STORIES.
+
+Analyse exactly {article_count} Indian news articles.
+
+This is the first stage of a two-stage scoring system.
+The system will calculate relative percentile scores later.
+
+Analyse each article independently.
+
+SCORING DIMENSIONS:
+
+PUBLIC IMPACT: 0-25
+How many people are affected and how serious are the consequences?
+
+SIGNIFICANCE: 0-20
+How important is the development to India, a state, district or city?
+
+RECENCY: 0-20
+Use the supplied publication and update timestamps.
+Old events republished without meaningful updates should not
+receive high recency assessments.
+
+SOURCE RELIABILITY: 0-20
+Assess the credibility of the supplied publication.
+Do not invent independent corroboration.
+
+AUDIENCE INTEREST: 0-15
+Assess public relevance, urgency and likely audience interest.
+
+STRICT RULES:
+
+1. Analyse the actual event, not just the headline.
+2. Do not invent facts, figures or corroboration.
+3. Do not copy the input article objects into your output.
+4. Do not return title, source, summary or location fields.
+5. Do not calculate a final importance score.
+6. Do not rank articles against one another.
+7. Return exactly one result per input article.
+8. Preserve the original input order.
+9. Return all five numerical scoring fields.
+10. Keep scoring_reason short and factual.
+11. Use conservative scores when information is insufficient.
+
+INPUT ARTICLES:
+
+{json.dumps(compact_articles, ensure_ascii=False)}
+
+Return the scoring results using the required JSON schema.
+"""
+
+
+# =====================================================
+# MODEL RESPONSE
+# =====================================================
+
+def call_analysis_model(articles):
 
     if not articles:
         return []
 
-    print(
-        f"\nAnalysing {len(articles)} news articles..."
+    article_count = len(articles)
+
+    prompt = build_analysis_prompt(articles)
+    schema = build_response_schema(article_count)
+
+    # Keep output bounded but allow enough room for all results.
+    num_predict = min(
+        1536,
+        max(512, article_count * 160),
     )
 
-    try:
-        raw_results = call_analysis_model(articles)
+    last_error = None
 
-        results = [
-            validate_analysis(result, index)
-            for index, result in enumerate(raw_results)
-        ]
+    for attempt in range(BATCH_RETRIES + 1):
 
-    except Exception as batch_error:
-        print(
-            f"Batch analysis failed: {batch_error}"
-        )
+        try:
 
-        print(
-            "Retrying articles individually..."
-        )
+            response = client.chat(
+                model=settings.OLLAMA_MODEL,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": prompt,
+                    }
+                ],
+                format=schema,
+                think=False,
+                keep_alive=MODEL_KEEP_ALIVE,
+                options={
+                    "temperature": 0,
+                    "num_ctx": MODEL_CONTEXT_SIZE,
+                    "num_predict": num_predict,
+                },
+            )
 
-        results = []
+            content = getattr(
+                response.message,
+                "content",
+                "",
+            ) or ""
 
-        for index, article in enumerate(articles):
-            try:
-                raw = call_analysis_model([article])
+            if not content.strip():
 
-                if len(raw) != 1:
-                    raise ValueError(
-                        "Individual analysis returned invalid count."
-                    )
-
-                results.append(
-                    validate_analysis(raw[0], index)
+                raise ValueError(
+                    "Qwen returned an empty response. "
+                    f"Completion reason: "
+                    f"{getattr(response, 'done_reason', 'unknown')}"
                 )
 
-            except Exception as error:
-                raise RuntimeError(
-                    f"Analysis failed for article {index + 1}: "
-                    f"{error}"
-                ) from error
+            data = extract_json(content)
+
+            results = normalise_results(
+                data,
+                article_count,
+            )
+
+            return results
+
+        except Exception as error:
+
+            last_error = error
+
+            print(
+                f"Qwen request attempt {attempt + 1}/"
+                f"{BATCH_RETRIES + 1} failed for "
+                f"{article_count} article(s): {error}"
+            )
+
+    raise RuntimeError(
+        f"Qwen failed after {BATCH_RETRIES + 1} attempts "
+        f"for {article_count} article(s): {last_error}"
+    ) from last_error
+
+
+# =====================================================
+# SINGLE ARTICLE RECOVERY
+# =====================================================
+
+def analyse_single_article(article, original_index):
+
+    last_error = None
+
+    for attempt in range(SINGLE_ARTICLE_RETRIES + 1):
+
+        try:
+
+            results = call_analysis_model([article])
+
+            if len(results) != 1:
+                raise ValueError(
+                    "Individual request returned an incorrect result count."
+                )
+
+            return validate_analysis(
+                results[0],
+                original_index,
+            )
+
+        except Exception as error:
+
+            last_error = error
+
+            print(
+                f"Article {original_index + 1}: "
+                f"individual attempt {attempt + 1}/"
+                f"{SINGLE_ARTICLE_RETRIES + 1} failed: {error}"
+            )
+
+    raise RuntimeError(
+        f"Analysis failed for article "
+        f"{original_index + 1} after all retries: {last_error}"
+    ) from last_error
+
+
+# =====================================================
+# RESILIENT BATCH PROCESSING
+# =====================================================
+
+def analyse_batch_resilient(articles, original_indices):
+
+    if not articles:
+        return []
+
+    try:
+
+        raw_results = call_analysis_model(articles)
+
+    except Exception as batch_error:
+
+        if len(articles) == 1:
+
+            index = original_indices[0]
+
+            print(
+                f"Falling back to individual recovery "
+                f"for article {index + 1}."
+            )
+
+            return [
+                analyse_single_article(
+                    articles[0],
+                    index,
+                )
+            ]
+
+        # Split failed batches instead of restarting
+        # all articles individually.
+        midpoint = len(articles) // 2
+
+        print(
+            f"Splitting failed batch of {len(articles)} "
+            f"articles. Reason: {batch_error}"
+        )
+
+        left_results = analyse_batch_resilient(
+            articles[:midpoint],
+            original_indices[:midpoint],
+        )
+
+        right_results = analyse_batch_resilient(
+            articles[midpoint:],
+            original_indices[midpoint:],
+        )
+
+        return left_results + right_results
+
+    validated_results = []
+
+    for result, original_index in zip(
+        raw_results,
+        original_indices,
+    ):
+
+        try:
+
+            validated = validate_analysis(
+                result,
+                original_index,
+            )
+
+        except Exception as error:
+
+            print(
+                f"Article {original_index + 1} failed validation: "
+                f"{error}. Retrying individually."
+            )
+
+            validated = analyse_single_article(
+                articles[original_indices.index(original_index)],
+                original_index,
+            )
+
+        validated_results.append(validated)
+
+    return validated_results
+
+
+# =====================================================
+# PUBLIC ANALYSIS ENTRY POINT
+# =====================================================
+
+def analyze_articles_batch(articles):
+
+    if not articles:
+        return []
+
+    total = len(articles)
 
     print(
-        f"Successfully analysed {len(results)} articles."
+        f"\nStarting analysis of {total} articles..."
+    )
+
+    indices = list(range(total))
+
+    results = analyse_batch_resilient(
+        articles,
+        indices,
+    )
+
+    if len(results) != total:
+
+        raise RuntimeError(
+            f"Analysis count mismatch: expected {total}, "
+            f"received {len(results)}."
+        )
+
+    print(
+        f"Successfully analysed {len(results)}/{total} articles."
     )
 
     return results
 
 
 # =====================================================
-# RELATIVE MARKING
+# GLOBAL RELATIVE RANKING
 # =====================================================
 
 def calculate_relative_scores(articles):
-    """
-    Calculate final scores by comparing every analysed article
-    in the complete pool.
-
-    First calculate an analytical priority index.
-    Then convert each article's position into a percentile score.
-
-    Highest-ranked article: 100
-    Lowest-ranked article: 0
-    Tied articles: same average-rank score
-    Single article: 100
-    """
 
     if not articles:
         return []
 
-    required_fields = list(SCORE_LIMITS.keys())
-
     for article in articles:
-        for field in required_fields:
-            if getattr(article, field, None) is None:
+
+        for field in REQUIRED_FIELDS:
+
+            value = getattr(article, field, None)
+
+            if value is None:
                 raise ValueError(
-                    f"Article {article.id} has not been fully analysed. "
-                    f"Missing {field}."
+                    f"Article {article.id} is missing {field}."
                 )
 
-    # The analytical dimensions retain their original weights.
-    # This index is only used to establish relative ordering.
     def priority_index(article):
+
         return sum(
             getattr(article, field)
-            for field in required_fields
+            for field in REQUIRED_FIELDS
         )
 
     ranked = sorted(
@@ -370,24 +552,27 @@ def calculate_relative_scores(articles):
     total = len(ranked)
 
     if total == 1:
+
         ranked[0].importance_score = 100
         return ranked
 
-    # Equal analytical totals receive equal relative marks.
     index = 0
 
     while index < total:
-        current_value = priority_index(ranked[index])
+
+        current_score = priority_index(
+            ranked[index]
+        )
 
         tie_end = index
 
         while (
             tie_end + 1 < total
-            and priority_index(ranked[tie_end + 1]) == current_value
+            and priority_index(ranked[tie_end + 1])
+            == current_score
         ):
             tie_end += 1
 
-        # Average rank of all tied articles.
         average_rank = (index + tie_end) / 2
 
         relative_score = round(
@@ -395,7 +580,10 @@ def calculate_relative_scores(articles):
         )
 
         for tied_index in range(index, tie_end + 1):
-            ranked[tied_index].importance_score = relative_score
+
+            ranked[tied_index].importance_score = (
+                relative_score
+            )
 
         index = tie_end + 1
 
@@ -403,16 +591,15 @@ def calculate_relative_scores(articles):
 
 
 # =====================================================
-# BACKWARD-COMPATIBILITY ALIAS
+# BACKWARD COMPATIBILITY
 # =====================================================
 
 def score_articles_batch(articles):
     """
-    Keep the old function name available for any existing
-    code that imports it.
-
-    It now performs analysis only. Relative scoring must be
-    performed after the complete article pool is analysed.
+    Maintains compatibility with existing imports.
+    Performs analysis only.
+    Relative ranking must happen after the complete pool
+    has been analysed.
     """
 
     return analyze_articles_batch(articles)

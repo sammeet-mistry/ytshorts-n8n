@@ -7,18 +7,18 @@ from fastapi import (
     BackgroundTasks,
     Depends,
     HTTPException,
-    Query
+    Query,
 )
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, or_
 
 from app.database import get_database, SessionLocal
 from app.news.models import NewsArticle, EpisodeStory
-from app.news.collector import collect_all_news
 from app.news.scoring import (
     analyze_articles_batch,
     calculate_relative_scores,
 )
+from app.news.collector import collect_all_news
 from app.news.extraction import extract_article_batch
 
 
@@ -77,6 +77,7 @@ def extraction_is_running():
 
 
 def ensure_dataset_can_change():
+
     if scoring_is_running():
         raise HTTPException(
             status_code=409,
@@ -91,44 +92,95 @@ def ensure_dataset_can_change():
 
 
 # ==================================================
-# SCORE INVALIDATION
+# INCREMENTAL INVALIDATION
 # ==================================================
 
-def invalidate_all_article_scores(db: Session, reason: str):
+def invalidate_article_analysis(
+    article: NewsArticle,
+    reason: str = "Article scoring inputs changed.",
+):
     """
-    Clear all analytical dimensions and final relative scores.
+    Clear AI analysis for ONE article only.
 
-    The entire pool must be analysed and ranked again after
-    an article-pool or scoring-input change.
+    This function must never be used for ordinary
+    article collection or deletion.
     """
+
+    article.public_impact_score = None
+    article.significance_score = None
+    article.recency_score = None
+    article.source_reliability_score = None
+    article.audience_interest_score = None
+    article.importance_score = None
+    article.scoring_reason = None
+
+    print(
+        f"AI analysis invalidated for article {article.id}: {reason}"
+    )
+
+
+def invalidate_relative_scores(db: Session, reason: str):
+    """
+    Invalidate global percentile rankings only.
+
+    Existing AI analysis is preserved.
+
+    This is used when:
+    - New articles are collected.
+    - Articles are deleted.
+    - An article's analytical inputs change.
+    """
+
+    # CRITICAL:
+    # Only clear the final relative score.
+    # Never clear the five AI analysis dimensions here.
 
     db.query(NewsArticle).update(
         {
-            NewsArticle.public_impact_score: None,
-            NewsArticle.significance_score: None,
-            NewsArticle.recency_score: None,
-            NewsArticle.source_reliability_score: None,
-            NewsArticle.audience_interest_score: None,
             NewsArticle.importance_score: None,
-            NewsArticle.scoring_reason: None,
         },
         synchronize_session=False,
     )
 
     total = db.query(NewsArticle).count()
 
+    analysed = (
+        db.query(NewsArticle)
+        .filter(
+            NewsArticle.public_impact_score.isnot(None),
+            NewsArticle.significance_score.isnot(None),
+            NewsArticle.recency_score.isnot(None),
+            NewsArticle.source_reliability_score.isnot(None),
+            NewsArticle.audience_interest_score.isnot(None),
+        )
+        .count()
+    )
+
+    remaining = total - analysed
+
     with scoring_lock:
         scoring_status.update({
             "status": "idle",
-            "stage": "analysis_pending",
-            "total_analyzed": 0,
+            "stage": (
+                "analysis_pending"
+                if remaining > 0
+                else "relative_ranking_pending"
+            ),
+            "total_analyzed": analysed,
             "total_scored": 0,
             "batches_completed": 0,
-            "remaining_to_analyze": total,
+            "remaining_to_analyze": remaining,
             "total_in_pool": total,
             "error": None,
             "last_invalidation_reason": reason,
         })
+
+    print(
+        f"Relative rankings invalidated. "
+        f"Preserved {analysed} AI analyses. "
+        f"{remaining} articles require analysis. "
+        f"Reason: {reason}"
+    )
 
 
 # ==================================================
@@ -137,10 +189,17 @@ def invalidate_all_article_scores(db: Session, reason: str):
 
 def process_analysis_batch(db: Session, batch_size: int = 5):
 
+    # Only fetch articles that have not been analysed.
     articles = (
         db.query(NewsArticle)
         .filter(
-            NewsArticle.public_impact_score.is_(None)
+            or_(
+                NewsArticle.public_impact_score.is_(None),
+                NewsArticle.significance_score.is_(None),
+                NewsArticle.recency_score.is_(None),
+                NewsArticle.source_reliability_score.is_(None),
+                NewsArticle.audience_interest_score.is_(None),
+            )
         )
         .order_by(NewsArticle.collected_at.asc())
         .limit(batch_size)
@@ -148,10 +207,17 @@ def process_analysis_batch(db: Session, batch_size: int = 5):
     )
 
     if not articles:
+
         remaining = (
             db.query(NewsArticle)
             .filter(
-                NewsArticle.public_impact_score.is_(None)
+                or_(
+                    NewsArticle.public_impact_score.is_(None),
+                    NewsArticle.significance_score.is_(None),
+                    NewsArticle.recency_score.is_(None),
+                    NewsArticle.source_reliability_score.is_(None),
+                    NewsArticle.audience_interest_score.is_(None),
+                )
             )
             .count()
         )
@@ -178,20 +244,46 @@ def process_analysis_batch(db: Session, batch_size: int = 5):
     results = analyze_articles_batch(article_data)
 
     if len(results) != len(articles):
-        raise ValueError("Analysis result count mismatch.")
+        raise ValueError(
+            "Analysis result count mismatch. "
+            f"Expected {len(articles)}, received {len(results)}."
+        )
+
+    # Validate all results before assigning any scores.
+    required_fields = (
+        "public_impact_score",
+        "significance_score",
+        "recency_score",
+        "source_reliability_score",
+        "audience_interest_score",
+    )
+
+    for index, result in enumerate(results):
+
+        if not isinstance(result, dict):
+            raise ValueError(
+                f"Invalid analysis result for article {articles[index].id}."
+            )
+
+        for field in required_fields:
+            if field not in result or result[field] is None:
+                raise ValueError(
+                    f"Missing {field} for article {articles[index].id}."
+                )
 
     for article, result in zip(articles, results):
+
         article.public_impact_score = result["public_impact_score"]
         article.significance_score = result["significance_score"]
         article.recency_score = result["recency_score"]
 
-        article.source_reliability_score = result[
-            "source_reliability_score"
-        ]
+        article.source_reliability_score = (
+            result["source_reliability_score"]
+        )
 
-        article.audience_interest_score = result[
-            "audience_interest_score"
-        ]
+        article.audience_interest_score = (
+            result["audience_interest_score"]
+        )
 
         article.scoring_reason = result.get("scoring_reason")
 
@@ -200,7 +292,13 @@ def process_analysis_batch(db: Session, batch_size: int = 5):
     remaining = (
         db.query(NewsArticle)
         .filter(
-            NewsArticle.public_impact_score.is_(None)
+            or_(
+                NewsArticle.public_impact_score.is_(None),
+                NewsArticle.significance_score.is_(None),
+                NewsArticle.recency_score.is_(None),
+                NewsArticle.source_reliability_score.is_(None),
+                NewsArticle.audience_interest_score.is_(None),
+            )
         )
         .count()
     )
@@ -217,9 +315,10 @@ def process_analysis_batch(db: Session, batch_size: int = 5):
 
 def finalize_relative_scoring(db: Session):
     """
-    This runs only after every article has been analysed.
+    Rank the complete stored article pool.
 
-    All articles are ranked together, not batch by batch.
+    This does not call AI.
+    It uses the five existing analytical dimensions.
     """
 
     articles = (
@@ -257,7 +356,10 @@ def finalize_relative_scoring(db: Session):
 def run_automatic_scoring(batch_size: int = 5):
 
     try:
-        # STAGE 1: Analyse the entire pool.
+
+        # STAGE 1:
+        # Analyse only articles without complete AI analysis.
+
         while True:
 
             db = SessionLocal()
@@ -275,6 +377,7 @@ def run_automatic_scoring(batch_size: int = 5):
                 db.close()
 
             with scoring_lock:
+
                 scoring_status["total_analyzed"] += analysed
                 scoring_status["remaining_to_analyze"] = remaining
 
@@ -286,10 +389,12 @@ def run_automatic_scoring(batch_size: int = 5):
 
             if analysed == 0:
                 raise RuntimeError(
-                    "Analysis stopped while articles remained unanalysed."
+                    "Analysis stopped while unanalysed articles remained."
                 )
 
-        # STAGE 2: Compare and rank the complete pool.
+        # STAGE 2:
+        # Recalculate global relative scores without AI calls.
+
         with scoring_lock:
             scoring_status["stage"] = "relative_ranking"
 
@@ -297,6 +402,7 @@ def run_automatic_scoring(batch_size: int = 5):
 
         try:
             ranked_count = finalize_relative_scoring(db)
+
         finally:
             db.close()
 
@@ -306,13 +412,18 @@ def run_automatic_scoring(batch_size: int = 5):
                 "stage": "completed",
                 "total_scored": ranked_count,
                 "remaining_to_analyze": 0,
+                "total_in_pool": ranked_count,
+                "error": None,
             })
 
     except Exception as error:
+
         with scoring_lock:
             scoring_status["status"] = "failed"
             scoring_status["stage"] = "failed"
             scoring_status["error"] = str(error)
+
+        print(f"Automatic scoring failed: {error}")
 
 
 # ==================================================
@@ -352,13 +463,15 @@ def start_automatic_scoring(
         analysed = (
             db.query(NewsArticle)
             .filter(
-                NewsArticle.public_impact_score.isnot(None)
+                NewsArticle.public_impact_score.isnot(None),
+                NewsArticle.significance_score.isnot(None),
+                NewsArticle.recency_score.isnot(None),
+                NewsArticle.source_reliability_score.isnot(None),
+                NewsArticle.audience_interest_score.isnot(None),
             )
             .count()
         )
 
-        # If all articles have already been analysed and ranked,
-        # do not repeat an unnecessary run.
         completed = (
             db.query(NewsArticle)
             .filter(
@@ -367,16 +480,22 @@ def start_automatic_scoring(
             .count()
         )
 
+        # Nothing to analyse or rank.
         if analysed == total and completed == total:
             return {
                 "status": "completed",
                 "message": "The complete article pool is already ranked.",
                 "total_articles": total,
+                "ai_analysis_required": 0,
             }
 
         scoring_status.update({
             "status": "running",
-            "stage": "analysis",
+            "stage": (
+                "analysis"
+                if analysed < total
+                else "relative_ranking"
+            ),
             "total_analyzed": analysed,
             "total_scored": 0,
             "batches_completed": 0,
@@ -393,12 +512,14 @@ def start_automatic_scoring(
 
     return {
         "status": "started",
-        "stage": "analysis",
+        "stage": "analysis" if analysed < total else "relative_ranking",
         "batch_size": batch_size,
         "total_articles": total,
+        "already_analysed": analysed,
+        "articles_requiring_ai_analysis": total - analysed,
         "message": (
-            "All articles will be analysed first. "
-            "Relative ranking will begin only after analysis finishes."
+            "Only unanalysed articles will be sent to AI. "
+            "The complete pool will be relatively ranked afterwards."
         ),
     }
 
@@ -437,10 +558,10 @@ def score_news(
         )
 
     try:
+
         result = process_analysis_batch(db, batch_size)
 
         remaining = result["remaining_to_analyze"]
-
         ranked_count = None
 
         if remaining == 0:
@@ -460,6 +581,7 @@ def score_news(
         }
 
     except Exception as error:
+
         db.rollback()
 
         raise HTTPException(
@@ -478,6 +600,7 @@ def collect_news(db: Session = Depends(get_database)):
     ensure_dataset_can_change()
 
     try:
+
         articles = collect_all_news()
 
         saved = 0
@@ -492,7 +615,7 @@ def collect_news(db: Session = Depends(get_database)):
             "latest_update_at",
         )
 
-        scoring_inputs_changed = False
+        updated_articles = []
 
         for article in articles:
 
@@ -505,10 +628,12 @@ def collect_news(db: Session = Depends(get_database)):
             )
 
             if existing:
+
                 duplicates += 1
                 changed = False
 
                 for field in scoring_fields:
+
                     incoming = article.get(field)
 
                     if (
@@ -519,8 +644,9 @@ def collect_news(db: Session = Depends(get_database)):
                         changed = True
 
                 if changed:
+
                     updated += 1
-                    scoring_inputs_changed = True
+                    updated_articles.append(existing)
 
                 continue
 
@@ -539,14 +665,27 @@ def collect_news(db: Session = Depends(get_database)):
             )
 
             saved += 1
-            scoring_inputs_changed = True
 
-        if scoring_inputs_changed:
+        # Invalidate only articles whose actual AI inputs changed.
+        for changed_article in updated_articles:
+
+            invalidate_article_analysis(
+                changed_article,
+                reason="Collected article content changed.",
+            )
+
+        pool_changed = saved > 0 or updated > 0
+
+        if pool_changed:
+
             db.flush()
 
-            invalidate_all_article_scores(
+            invalidate_relative_scores(
                 db,
-                reason="Collection added or updated article data.",
+                reason=(
+                    f"Collection added {saved} articles "
+                    f"and updated {updated} existing articles."
+                ),
             )
 
         db.commit()
@@ -557,13 +696,15 @@ def collect_news(db: Session = Depends(get_database)):
             "saved": saved,
             "updated": updated,
             "duplicates_skipped": duplicates,
-            "scores_invalidated": scoring_inputs_changed,
+            "scores_invalidated": pool_changed,
+            "existing_ai_analysis_preserved": True,
         }
 
     except HTTPException:
         raise
 
     except Exception as error:
+
         db.rollback()
 
         raise HTTPException(
@@ -589,6 +730,7 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
     )
 
     if not articles:
+
         remaining = (
             db.query(NewsArticle)
             .filter(
@@ -622,7 +764,7 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
             f"received {len(results)}."
         )
 
-    scoring_inputs_changed = False
+    changed_articles = []
 
     for article, result in zip(articles, results):
 
@@ -635,7 +777,7 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
             or article.city != new_city
             or article.category != new_category
         ):
-            scoring_inputs_changed = True
+            changed_articles.append(article)
 
         article.state = new_state
         article.city = new_city
@@ -684,12 +826,25 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
         article.event_at = None
         article.extraction_status = "completed"
 
-    if scoring_inputs_changed:
+    # Only reanalyse articles whose scoring-relevant
+    # location or category actually changed.
+    for changed_article in changed_articles:
+
+        invalidate_article_analysis(
+            changed_article,
+            reason="Extraction changed location or category.",
+        )
+
+    if changed_articles:
+
         db.flush()
 
-        invalidate_all_article_scores(
+        invalidate_relative_scores(
             db,
-            reason="Extraction changed article location or category.",
+            reason=(
+                f"Extraction changed scoring inputs for "
+                f"{len(changed_articles)} article(s)."
+            ),
         )
 
     db.commit()
@@ -705,6 +860,7 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
     return {
         "articles_extracted": len(articles),
         "remaining_unextracted": remaining,
+        "articles_requiring_reanalysis": len(changed_articles),
     }
 
 
@@ -715,9 +871,11 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
 def run_automatic_extraction(batch_size: int = 2):
 
     try:
+
         while True:
 
             with extraction_lock:
+
                 if extraction_status["stop_requested"]:
                     extraction_status["status"] = "stopped"
                     break
@@ -725,6 +883,7 @@ def run_automatic_extraction(batch_size: int = 2):
             db = SessionLocal()
 
             try:
+
                 result = process_extraction_batch(
                     db,
                     batch_size,
@@ -737,6 +896,7 @@ def run_automatic_extraction(batch_size: int = 2):
                 db.close()
 
             with extraction_lock:
+
                 extraction_status["total_extracted"] += extracted
 
                 if extracted > 0:
@@ -747,19 +907,26 @@ def run_automatic_extraction(batch_size: int = 2):
                 stop_requested = extraction_status["stop_requested"]
 
             if stop_requested:
+
                 with extraction_lock:
                     extraction_status["status"] = "stopped"
+
                 break
 
             if extracted == 0 or remaining == 0:
+
                 with extraction_lock:
                     extraction_status["status"] = "completed"
+
                 break
 
     except Exception as error:
+
         with extraction_lock:
             extraction_status["status"] = "failed"
             extraction_status["error"] = str(error)
+
+        print(f"Automatic extraction failed: {error}")
 
 
 # ==================================================
@@ -838,7 +1005,7 @@ def get_extraction_progress():
 # STOP AUTOMATIC EXTRACTION
 # ==================================================
 
-@router.post("/extract/stop")
+@router.post("/extract/stop") 
 def stop_automatic_extraction():
 
     with extraction_lock:
@@ -870,6 +1037,7 @@ def extract_news(
 ):
 
     try:
+
         if scoring_is_running():
             raise HTTPException(
                 status_code=409,
@@ -877,6 +1045,7 @@ def extract_news(
             )
 
         with extraction_lock:
+
             if extraction_status["status"] == "running":
                 raise HTTPException(
                     status_code=409,
@@ -896,6 +1065,7 @@ def extract_news(
         raise
 
     except Exception as error:
+
         db.rollback()
 
         raise HTTPException(
@@ -918,6 +1088,7 @@ def get_news(
     query = db.query(NewsArticle)
 
     if hours is not None:
+
         cutoff = (
             datetime.now(timezone.utc).replace(tzinfo=None)
             - timedelta(hours=hours)
@@ -972,6 +1143,7 @@ def get_news(
 # ==================================================
 
 def cleanup_cutoff(hours: int) -> datetime:
+
     return (
         datetime.now(timezone.utc).replace(tzinfo=None)
         - timedelta(hours=hours)
@@ -979,6 +1151,7 @@ def cleanup_cutoff(hours: int) -> datetime:
 
 
 def older_than_query(db: Session, hours: int):
+
     cutoff = cleanup_cutoff(hours)
 
     return db.query(NewsArticle).filter(
@@ -1069,7 +1242,8 @@ def cleanup_news(
     )
 
     if deleted_count > 0:
-        invalidate_all_article_scores(
+
+        invalidate_relative_scores(
             db,
             reason=(
                 f"Cleanup deleted {deleted_count} articles "
@@ -1079,15 +1253,26 @@ def cleanup_news(
 
     db.commit()
 
+    remaining_unanalysed = (
+        db.query(NewsArticle)
+        .filter(
+            or_(
+                NewsArticle.public_impact_score.is_(None),
+                NewsArticle.significance_score.is_(None),
+                NewsArticle.recency_score.is_(None),
+                NewsArticle.source_reliability_score.is_(None),
+                NewsArticle.audience_interest_score.is_(None),
+            )
+        )
+        .count()
+    )
+
     return {
         "status": "success",
         "deleted_articles": deleted_count,
         "older_than_hours": older_than_hours,
         "scores_invalidated": deleted_count > 0,
-        "remaining_articles_to_analyse": (
-            db.query(NewsArticle).count()
-            if deleted_count > 0 else 0
-        ),
+        "remaining_articles_to_analyse": remaining_unanalysed,
         "message": (
             f"Deleted {deleted_count} old articles. "
             "Episode-linked articles were preserved."
@@ -1152,7 +1337,11 @@ def news_stats(db: Session = Depends(get_database)):
     analysed = (
         db.query(NewsArticle)
         .filter(
-            NewsArticle.public_impact_score.isnot(None)
+            NewsArticle.public_impact_score.isnot(None),
+            NewsArticle.significance_score.isnot(None),
+            NewsArticle.recency_score.isnot(None),
+            NewsArticle.source_reliability_score.isnot(None),
+            NewsArticle.audience_interest_score.isnot(None),
         )
         .count()
     )
@@ -1182,3 +1371,4 @@ def news_stats(db: Session = Depends(get_database)):
         "extracted_articles": extracted,
         "unextracted_articles": unextracted,
     }
+
