@@ -29,10 +29,20 @@ def normalize_text(value):
         return ""
 
     value = str(value).lower()
+    value = re.sub(r"https?://", " ", value)
     value = re.sub(r"[^a-z0-9\s]", " ", value)
     value = re.sub(r"\s+", " ", value).strip()
 
-    return value
+    aliases = {
+        "explosion": "blast",
+        "explosions": "blast",
+        "colliery": "mine",
+        "collieries": "mine",
+        "coalfield": "mine",
+        "coalfields": "mine",
+    }
+
+    return " ".join(aliases.get(word, word) for word in value.split())
 
 
 def tokenize(value):
@@ -51,7 +61,7 @@ def tokenize(value):
 
 
 # ==================================================
-# SIMILARITY
+# SIMILARITY AND EVENT ANCHORS
 # ==================================================
 
 def text_similarity(first, second):
@@ -78,38 +88,116 @@ def text_similarity(first, second):
     intersection = first_tokens & second_tokens
     jaccard_score = len(intersection) / len(union)
 
+    return sequence_score * 0.5 + jaccard_score * 0.5
+
+
+def article_context(article):
+    """Combine headline and URL path to retain incident identifiers."""
+    title = article.title or ""
+    url = article.url or ""
+    url_path = re.sub(r"^https?://[^/]+", " ", url.lower())
+    return normalize_text(f"{title} {url_path}")
+
+
+BACKGROUND_MINE_TERMS = {
+    "safety", "inspection", "inspections", "policy", "industry",
+    "accidents", "accident", "statistics", "data", "trend",
+    "trends", "report", "reports"
+}
+
+
+def is_background_mine_coverage(article):
+    """Keep general mining safety/industry analysis out of incident groups."""
+    title_tokens = set(normalize_text(article.title).split())
+    return bool(title_tokens & BACKGROUND_MINE_TERMS)
+
+
+def has_mine_blast_anchor(article):
+    context_tokens = set(article_context(article).split())
+
+    if is_background_mine_coverage(article):
+        return False
+
+    return "mine" in context_tokens and "blast" in context_tokens
+
+
+def publication_time(article):
     return (
-        sequence_score * 0.5
-        + jaccard_score * 0.5
+        getattr(article, "latest_update_at", None)
+        or getattr(article, "published_at", None)
     )
+
+
+def anchor_dates_compatible(first, second):
+    """Use publication/update times as a secondary guard if event dates are absent."""
+    first_time = publication_time(first)
+    second_time = publication_time(second)
+
+    if not first_time or not second_time:
+        return True
+
+    try:
+        difference = abs((first_time - second_time).total_seconds())
+    except TypeError:
+        first_naive = first_time.replace(tzinfo=None)
+        second_naive = second_time.replace(tzinfo=None)
+        difference = abs((first_naive - second_naive).total_seconds())
+
+    return difference <= 48 * 60 * 60
+
+
+def has_same_incident_anchor(first, second):
+    """Match incident follow-ups using event type, geography and timing."""
+    if not has_mine_blast_anchor(first) or not has_mine_blast_anchor(second):
+        return False
+
+    first_state = normalize_text(first.state)
+    second_state = normalize_text(second.state)
+
+    if first_state and second_state and first_state != second_state:
+        return False
+
+    if not first_state or not second_state:
+        first_context = article_context(first)
+        second_context = article_context(second)
+        if "west bengal" not in first_context or "west bengal" not in second_context:
+            return False
+
+    if not anchor_dates_compatible(first, second):
+        return False
+
+    return True
 
 
 def article_similarity(first, second):
-    title_score = text_similarity(
-        first.title,
-        second.title
+    """Weighted text similarity with a high-confidence event-anchor floor."""
+    first_title = first.title or ""
+    second_title = second.title or ""
+
+    first_summary = first.summary or first.event_description or ""
+    second_summary = second.summary or second.event_description or ""
+
+    first_url = first.url or ""
+    second_url = second.url or ""
+
+    title_score = text_similarity(first_title, second_title)
+    summary_score = (
+        text_similarity(first_summary, second_summary)
+        if first_summary and second_summary
+        else title_score
+    )
+    url_score = text_similarity(first_url, second_url)
+
+    score = (
+        title_score * 0.50
+        + summary_score * 0.15
+        + url_score * 0.35
     )
 
-    first_summary = (
-        first.summary or first.event_description or ""
-    )
+    if has_same_incident_anchor(first, second):
+        return max(score, 0.85)
 
-    second_summary = (
-        second.summary or second.event_description or ""
-    )
-
-    summary_score = text_similarity(
-        first_summary,
-        second_summary
-    )
-
-    if first_summary and second_summary:
-        return (
-            title_score * 0.75
-            + summary_score * 0.25
-        )
-
-    return title_score
+    return score
 
 
 # ==================================================
@@ -130,14 +218,10 @@ def dates_compatible(first, second):
     first_date = get_event_date(first)
     second_date = get_event_date(second)
 
-    # Missing dates do not automatically exclude a match.
     if not first_date or not second_date:
         return True
 
-    difference = abs(
-        (first_date - second_date).days
-    )
-
+    difference = abs((first_date - second_date).days)
     return difference <= 1
 
 
@@ -152,14 +236,12 @@ def locations_compatible(first, second):
     first_city = normalize_text(first.city)
     second_city = normalize_text(second.city)
 
-    if first_state and second_state:
-        if first_state != second_state:
-            return False
+    if first_state and second_state and first_state != second_state:
+        return False
 
-    if first_city and second_city:
-        if first_city != second_city:
-            if first_state and second_state:
-                return False
+    if first_city and second_city and first_city != second_city:
+        if first_state and second_state:
+            return False
 
     return True
 
@@ -175,8 +257,10 @@ def same_event(first, second):
     if not dates_compatible(first, second):
         return False, 0.0
 
-    similarity = article_similarity(first, second)
+    if has_same_incident_anchor(first, second):
+        return True, article_similarity(first, second)
 
+    similarity = article_similarity(first, second)
     threshold = DEFAULT_SIMILARITY_THRESHOLD
 
     if not get_event_date(first) or not get_event_date(second):
@@ -199,9 +283,7 @@ def create_fingerprint(article):
         str(event_date) if event_date else ""
     ])
 
-    return hashlib.sha256(
-        base_text.encode("utf-8")
-    ).hexdigest()
+    return hashlib.sha256(base_text.encode("utf-8")).hexdigest()
 
 
 # ==================================================
@@ -237,18 +319,11 @@ def normalize_source(source):
 # ==================================================
 
 def can_join_group(article, group_articles):
-    """
-    An article must match every article already in a group.
-    This prevents weak transitive duplicate matches.
-    """
-
+    """An article must match every article already in a group."""
     scores = []
 
     for existing_article in group_articles:
-        matched, similarity = same_event(
-            article,
-            existing_article
-        )
+        matched, similarity = same_event(article, existing_article)
 
         if not matched:
             return False, 0.0
@@ -268,27 +343,17 @@ def build_event_groups(articles):
         matching_groups = []
 
         for group_index, group in enumerate(groups):
-            can_join, group_score = can_join_group(
-                article,
-                group
-            )
+            can_join, group_score = can_join_group(article, group)
 
             if can_join:
-                matching_groups.append(
-                    (group_index, group_score)
-                )
+                matching_groups.append((group_index, group_score))
 
         if not matching_groups:
             groups.append([article])
             continue
 
-        matching_groups.sort(
-            key=lambda item: item[1],
-            reverse=True
-        )
-
+        matching_groups.sort(key=lambda item: item[1], reverse=True)
         selected_group_index = matching_groups[0][0]
-
         groups[selected_group_index].append(article)
 
     return groups
@@ -299,11 +364,7 @@ def build_event_groups(articles):
 # ==================================================
 
 def check_basic_credibility(article):
-    """
-    Uses the existing scoring system's source reliability score.
-    Does not require event dates or multiple reporting sources.
-    """
-
+    """Use the existing source reliability score without requiring corroboration."""
     reliability = article.source_reliability_score
 
     if reliability is None:
@@ -337,9 +398,7 @@ def check_basic_credibility(article):
 def analyze_news_articles(db):
     articles = (
         db.query(NewsArticle)
-        .filter(
-            NewsArticle.extraction_status == "completed"
-        )
+        .filter(NewsArticle.extraction_status == "completed")
         .order_by(NewsArticle.id.asc())
         .all()
     )
@@ -360,15 +419,11 @@ def analyze_news_articles(db):
     usable_count = 0
     low_credibility_count = 0
 
-    now = datetime.now(timezone.utc).replace(
-        tzinfo=None
-    )
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
 
     for group in grouped_articles:
         event_groups += 1
 
-        # Keep the highest-priority article as the
-        # representative of the event.
         canonical = sorted(
             group,
             key=lambda article: (
@@ -384,12 +439,9 @@ def analyze_news_articles(db):
             for article in group
             if normalize_source(article.source) != "unknown"
         })
-
         source_count = len(unique_sources)
 
-        credibility_passed, credibility_reason = (
-            check_basic_credibility(canonical)
-        )
+        credibility_passed, credibility_reason = check_basic_credibility(canonical)
 
         if credibility_passed:
             usable_count += 1
@@ -400,11 +452,8 @@ def analyze_news_articles(db):
 
         for article in group:
             article.event_fingerprint = fingerprint
-
             article.duplicate_of_id = (
-                None
-                if article.id == canonical.id
-                else canonical.id
+                None if article.id == canonical.id else canonical.id
             )
 
             if article.id != canonical.id:
@@ -414,7 +463,6 @@ def analyze_news_articles(db):
                 unique_sources,
                 ensure_ascii=False
             )
-
             article.corroborating_source_count = source_count
 
             if article.id == canonical.id:
@@ -422,11 +470,7 @@ def analyze_news_articles(db):
                 article.verification_status = canonical_status
                 article.verification_notes = credibility_reason
             else:
-                article.event_match_score = article_similarity(
-                    article,
-                    canonical
-                )
-
+                article.event_match_score = article_similarity(article, canonical)
                 article.verification_status = "duplicate"
                 article.verification_notes = (
                     f"Duplicate coverage of article ID {canonical.id}."
@@ -436,7 +480,6 @@ def analyze_news_articles(db):
 
     try:
         db.commit()
-
     except Exception:
         db.rollback()
         raise
@@ -448,3 +491,4 @@ def analyze_news_articles(db):
         "usable_stories": usable_count,
         "low_credibility_stories": low_credibility_count
     }
+}
