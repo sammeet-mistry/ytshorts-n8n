@@ -1,5 +1,5 @@
 
-from datetime import date, time
+from datetime import date, time, datetime, timedelta, timezone
 from threading import Lock
 
 from fastapi import (
@@ -10,9 +10,10 @@ from fastapi import (
     Query
 )
 from sqlalchemy.orm import Session
+from sqlalchemy import and_, or_, func
 
 from app.database import get_database, SessionLocal
-from app.news.models import NewsArticle
+from app.news.models import NewsArticle, EpisodeStory
 from app.news.collector import collect_all_news
 from app.news.scoring import score_articles_batch
 from app.news.extraction import extract_article_batch
@@ -643,11 +644,27 @@ def extract_news(
 @router.get("/")
 def get_news(
     limit: int = Query(default=50, ge=1, le=200),
+    hours: int | None = Query(default=None, ge=1, le=720),
     db: Session = Depends(get_database)
 ):
+    query = db.query(NewsArticle)
+
+    if hours is not None:
+        cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=hours)
+        query = query.filter(
+            or_(
+                NewsArticle.published_at >= cutoff,
+                NewsArticle.latest_update_at >= cutoff,
+                and_(
+                    NewsArticle.published_at.is_(None),
+                    NewsArticle.latest_update_at.is_(None),
+                    NewsArticle.collected_at >= cutoff,
+                ),
+            )
+        )
 
     articles = (
-        db.query(NewsArticle)
+        query
         .order_by(NewsArticle.collected_at.desc())
         .limit(limit)
         .all()
@@ -676,6 +693,92 @@ def get_news(
         }
         for article in articles
     ]
+
+
+
+# ==================================================
+# TIME-BASED NEWS CLEANUP
+# ==================================================
+
+def cleanup_cutoff(hours: int) -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=hours)
+
+
+def older_than_query(db: Session, hours: int):
+    cutoff = cleanup_cutoff(hours)
+    # Use the most recent known publication/update timestamp. Fall back
+    # to collected_at only when neither publisher timestamp is available.
+    return db.query(NewsArticle).filter(
+        or_(
+            and_(
+                NewsArticle.latest_update_at.isnot(None),
+                NewsArticle.latest_update_at < cutoff,
+                or_(
+                    NewsArticle.published_at.is_(None),
+                    NewsArticle.published_at < cutoff,
+                ),
+            ),
+            and_(
+                NewsArticle.latest_update_at.is_(None),
+                or_(
+                    NewsArticle.published_at < cutoff,
+                    and_(
+                        NewsArticle.published_at.is_(None),
+                        NewsArticle.collected_at < cutoff,
+                    ),
+                ),
+            ),
+        )
+    )
+
+
+@router.get("/cleanup/preview")
+def preview_news_cleanup(
+    older_than_hours: int = Query(default=24, ge=1, le=8760),
+    db: Session = Depends(get_database),
+):
+    protected_ids = db.query(EpisodeStory.article_id).distinct()
+    eligible_query = older_than_query(db, older_than_hours).filter(
+        ~NewsArticle.id.in_(protected_ids)
+    )
+    protected_count = older_than_query(db, older_than_hours).filter(
+        NewsArticle.id.in_(protected_ids)
+    ).count()
+
+    return {
+        "older_than_hours": older_than_hours,
+        "cutoff": cleanup_cutoff(older_than_hours).isoformat(),
+        "deletable_articles": eligible_query.count(),
+        "protected_episode_articles": protected_count,
+        "message": "Articles linked to generated episodes are protected.",
+    }
+
+
+@router.delete("/cleanup")
+def cleanup_news(
+    older_than_hours: int = Query(default=24, ge=1, le=8760),
+    confirm: bool = Query(default=False),
+    db: Session = Depends(get_database),
+):
+    if not confirm:
+        raise HTTPException(
+            status_code=400,
+            detail="Set confirm=true after reviewing the cleanup preview.",
+        )
+
+    protected_ids = db.query(EpisodeStory.article_id).distinct()
+    query = older_than_query(db, older_than_hours).filter(
+        ~NewsArticle.id.in_(protected_ids)
+    )
+    deleted_count = query.delete(synchronize_session=False)
+    db.commit()
+
+    return {
+        "status": "success",
+        "deleted_articles": deleted_count,
+        "older_than_hours": older_than_hours,
+        "message": f"Deleted {deleted_count} old articles. Episode-linked articles were preserved.",
+    }
 
 
 # ==================================================
