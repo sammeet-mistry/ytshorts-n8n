@@ -491,4 +491,4 @@ def analyze_news_articles(db):
         "usable_stories": usable_count,
         "low_credibility_stories": low_credibility_count
     }
-}
+
