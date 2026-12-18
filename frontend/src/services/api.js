@@ -26,7 +26,9 @@ async function request(path, options = {}) {
 }
 
 export const getNewsStats = () => request("/news/stats");
-export const getArticles = () => request("/news/?limit=200");
+export const getArticles = (hours = 24) => request(`/news/?limit=200${hours ? `&hours=${hours}` : ""}`);
+export const previewNewsCleanup = (hours) => request(`/news/cleanup/preview?older_than_hours=${hours}`);
+export const deleteOldNews = (hours) => request(`/news/cleanup?older_than_hours=${hours}&confirm=true`, { method: "DELETE" });
 export const getTopNews = () => request("/news/top?limit=20");
 
 export const getScoringProgress = () => request("/news/score/progress");
