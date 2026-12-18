@@ -19,38 +19,78 @@ SCORE_LIMITS = {
 }
 
 
+SCORING_GUIDELINES = """
+PUBLIC IMPACT — 0 TO 25
+0-5: Very limited impact on a few individuals.
+6-10: Localised impact on a small community.
+11-15: Meaningful impact on a city, district or sizeable group.
+16-20: Major impact on a state or large population.
+21-25: Widespread national impact or serious consequences.
+
+NATIONAL/STATE SIGNIFICANCE — 0 TO 20
+0-4: Routine or minor development.
+5-8: Moderately relevant local development.
+9-12: Important development for a district or city.
+13-16: Major state-level development.
+17-20: Major national development or historically significant event.
+
+RECENCY — 0 TO 20
+Use the supplied publication and update timestamps.
+20: Published or meaningfully updated within the last 6 hours.
+16-19: Within 6-12 hours.
+11-15: Within 12-18 hours.
+6-10: Within 18-24 hours.
+1-5: Older than 24 hours or unclear recency.
+0: Clearly outdated coverage with no meaningful new development.
+
+Do not confuse the original event date with the publication date.
+Do not award a high recency score simply because an old event
+has been republished without a meaningful update.
+
+SOURCE RELIABILITY — 0 TO 20
+17-20: Established publication or official source.
+13-16: Recognised regional or digital news organisation.
+9-12: Source with limited information or uncertain reputation.
+5-8: Weak sourcing or insufficient supporting information.
+0-4: Unclear, highly questionable or unsupported source.
+
+Do not claim independent corroboration unless it is supplied.
+
+AUDIENCE INTEREST — 0 TO 15
+0-3: Little general audience interest.
+4-6: Limited interest within a small locality or specialist group.
+7-9: Relevant to a broad regional audience.
+10-12: Strong public interest or compelling development.
+13-15: Exceptional interest, urgency or widespread relevance.
+"""
+
+
 # =====================================================
 # JSON EXTRACTION
 # =====================================================
 
 def extract_json(content):
-    """Extract valid JSON from Qwen's response."""
+    """Extract valid JSON from the model response."""
 
     if not content or not content.strip():
         raise ValueError("Qwen returned an empty response.")
 
     content = content.strip()
 
-    # Remove Markdown code fences
     content = re.sub(
         r"^```(?:json)?\s*",
         "",
-        content
+        content,
+        flags=re.IGNORECASE
     )
 
-    content = re.sub(
-        r"\s*```$",
-        "",
-        content
-    )
+    content = re.sub(r"\s*```$", "", content)
 
     try:
         return json.loads(content)
-
     except json.JSONDecodeError:
         pass
 
-    # Try extracting JSON object from surrounding text
     match = re.search(
         r"\{.*\}",
         content,
@@ -60,7 +100,6 @@ def extract_json(content):
     if match:
         try:
             return json.loads(match.group(0))
-
         except json.JSONDecodeError:
             pass
 
@@ -74,7 +113,7 @@ def extract_json(content):
 # =====================================================
 
 def validate_score(result, index):
-    """Validate one article's score and calculate total."""
+    """Validate one article's component scores and total."""
 
     if not isinstance(result, dict):
         raise ValueError(
@@ -95,12 +134,14 @@ def validate_score(result, index):
                 f"for article {index + 1}."
             )
 
-        scores[field] = max(
-            0,
-            min(maximum, round(value))
-        )
+        if not 0 <= value <= maximum:
+            raise ValueError(
+                f"Score '{field}' is outside its allowed range "
+                f"for article {index + 1}."
+            )
 
-    # Calculate total score out of 100
+        scores[field] = round(value)
+
     scores["importance_score"] = sum(
         scores[field]
         for field in SCORE_LIMITS
@@ -108,71 +149,84 @@ def validate_score(result, index):
 
     scores["scoring_reason"] = str(
         result.get("scoring_reason", "")
-    )
+    ).strip()[:1000]
 
     return scores
 
 
 # =====================================================
-# BATCH SCORING ENGINE
+# PROMPT BUILDER
 # =====================================================
 
-def score_articles_batch(articles):
-    """
-    Score multiple news articles using local Qwen3.
-
-    Returns:
-        A list containing one validated score dictionary
-        for each supplied article.
-    """
-
-    if not articles:
-        return []
+def build_scoring_prompt(articles):
+    """Build a consistent scoring prompt."""
 
     article_count = len(articles)
 
-    print(
-        f"\nStarting Qwen scoring for {article_count} articles..."
-    )
-
-    # -------------------------------------------------
-    # BUILD PROMPT
-    # -------------------------------------------------
-
-    prompt = f"""
+    return f"""
 /no_think
 
-You are an editorial scoring assistant for India in 5 Stories.
+You are the priority-scoring engine for INDIA IN 5 STORIES.
 
-Evaluate every supplied news article independently.
+Your task is to identify which Indian news developments deserve
+the highest priority for an automated YouTube Shorts news channel.
 
-SCORING RUBRIC:
+You are NOT writing an editorial article.
+You are NOT selecting stories yet.
+You are scoring each supplied article independently.
 
-1. Public impact: 0 to 25
-2. National/state significance: 0 to 20
-3. Recency: 0 to 20
-4. Source reliability: 0 to 20
-5. Audience interest: 0 to 15
+Evaluate exactly {article_count} articles.
 
-EDITORIAL RULES:
+SCORING CRITERIA:
 
-- Score exactly {article_count} articles.
-- Preserve the original article order.
-- Use only the supplied information.
-- Never invent facts, dates or sources.
-- A single article does not establish independent corroboration.
-- Score source reliability conservatively when verification is absent.
-- Do not reward old events merely because an article was republished.
-- Explain uncertainty in scoring_reason.
-- All score fields must be integers.
-- Return valid JSON only.
-- Do not include Markdown or additional explanations.
+{SCORING_GUIDELINES}
+
+IMPORTANT SCORING RULES:
+
+1. Score the actual development, not just the headline wording.
+
+2. A dramatic headline does not automatically make a story important.
+
+3. Do not give every article a high score.
+
+4. Routine announcements, minor incidents and ordinary updates
+   should receive appropriately low scores.
+
+5. Nationally important developments should generally outrank
+   routine local developments.
+
+6. Serious state-level developments can still receive high scores.
+
+7. Do not confuse publication date with event date.
+
+8. Use the supplied timestamps to assess recency.
+
+9. If the event date is unclear, do not invent one.
+
+10. Evaluate source reliability separately from public impact.
+
+11. Do not assume multiple publications have independently
+    corroborated an event unless that information is supplied.
+
+12. Do not invent facts, statistics, locations or sources.
+
+13. If information is insufficient, score conservatively and
+    explain the uncertainty.
+
+14. Preserve the exact input order.
+
+15. Return one result for every input article.
+
+16. All component scores must be integers.
+
+17. importance_score must be the sum of the five components.
+    Do not calculate or return a different total.
 
 ARTICLES:
 
 {json.dumps(articles, ensure_ascii=False, default=str)}
 
-REQUIRED JSON STRUCTURE:
+RETURN ONLY THIS JSON STRUCTURE:
 
 {{
     "results": [
@@ -182,33 +236,32 @@ REQUIRED JSON STRUCTURE:
             "recency_score": 0,
             "source_reliability_score": 0,
             "audience_interest_score": 0,
-            "scoring_reason": "Short explanation"
+            "scoring_reason": "Short factual explanation"
         }}
     ]
 }}
 """
 
-    # -------------------------------------------------
-    # CALL LOCAL QWEN MODEL
-    # -------------------------------------------------
+
+# =====================================================
+# MODEL REQUEST
+# =====================================================
+
+def call_scoring_model(articles):
+    """Send a batch of articles to local Qwen."""
+
+    prompt = build_scoring_prompt(articles)
 
     try:
-
         response = client.chat(
             model=settings.OLLAMA_MODEL,
-
-            # Explicitly disable Qwen thinking mode
             think=False,
-
-            # Request structured JSON
             format="json",
-
             options={
                 "temperature": 0,
                 "num_ctx": 4096,
                 "num_predict": 2048
             },
-
             messages=[
                 {
                     "role": "user",
@@ -218,21 +271,12 @@ REQUIRED JSON STRUCTURE:
         )
 
     except Exception as error:
-
         raise RuntimeError(
-            f"Ollama scoring request failed: {str(error)}"
+            f"Ollama scoring request failed: {error}"
         ) from error
-
-    # -------------------------------------------------
-    # EXTRACT MODEL RESPONSE
-    # -------------------------------------------------
 
     content = (
         getattr(response.message, "content", "") or ""
-    )
-
-    thinking = (
-        getattr(response.message, "thinking", "") or ""
     )
 
     if not content.strip():
@@ -244,66 +288,121 @@ REQUIRED JSON STRUCTURE:
         )
 
         raise ValueError(
-            "Qwen returned an empty final response. "
-            f"Thinking length: {len(thinking)} characters. "
-            f"Completion reason: {done_reason}. "
-            "Check Ollama version, model output and generation limits."
+            "Qwen returned an empty response. "
+            f"Completion reason: {done_reason}."
         )
-
-    print(
-        f"Qwen response received: {len(content)} characters."
-    )
-
-    # -------------------------------------------------
-    # PARSE JSON
-    # -------------------------------------------------
 
     data = extract_json(content)
 
     if not isinstance(data, dict):
+        raise ValueError("Qwen response must be a JSON object.")
 
+    results = data.get("results")
+
+    if not isinstance(results, list):
+        raise ValueError("Qwen response has no valid results list.")
+
+    if len(results) != len(articles):
         raise ValueError(
-            "Qwen response must be a JSON object."
+            f"Expected {len(articles)} scores, "
+            f"received {len(results)}."
         )
 
-    raw_results = data.get("results")
+    return results
 
-    if not isinstance(raw_results, list):
 
-        raise ValueError(
-            "Qwen response does not contain a valid results list."
-        )
+# =====================================================
+# SINGLE ARTICLE FALLBACK
+# =====================================================
 
-    # -------------------------------------------------
-    # VERIFY RESULT COUNT
-    # -------------------------------------------------
+def score_single_article(article, index):
+    """Score one article independently if batch scoring fails."""
 
-    if len(raw_results) != article_count:
+    print(f"Retrying article {index + 1} individually...")
 
-        raise ValueError(
-            f"Expected {article_count} scores, "
-            f"but Qwen returned {len(raw_results)}."
-        )
+    results = call_scoring_model([article])
 
-    # -------------------------------------------------
-    # VALIDATE ALL RESULTS
-    # -------------------------------------------------
+    if len(results) != 1:
+        raise ValueError("Individual scoring returned an invalid count.")
+
+    return validate_score(results[0], index)
+
+
+# =====================================================
+# BATCH SCORING ENGINE
+# =====================================================
+
+def score_articles_batch(articles):
+    """
+    Score multiple news articles using local Qwen.
+
+    Returns one validated score dictionary per article,
+    preserving the original input order.
+    """
+
+    if not articles:
+        return []
+
+    article_count = len(articles)
+
+    print(
+        f"\\nStarting Qwen scoring for {article_count} articles..."
+    )
 
     validated_results = []
 
-    for index, result in enumerate(raw_results):
+    try:
+        raw_results = call_scoring_model(articles)
 
-        scores = validate_score(
-            result,
-            index
-        )
+        for index, result in enumerate(raw_results):
 
-        validated_results.append(scores)
+            scores = validate_score(result, index)
+
+            validated_results.append(scores)
+
+            print(
+                f"Article {index + 1}: "
+                f"{scores['importance_score']}/100"
+            )
+
+    except Exception as batch_error:
 
         print(
-            f"Article {index + 1}: "
-            f"{scores['importance_score']}/100"
+            f"Batch scoring failed: {batch_error}"
         )
+
+        print(
+            "Switching to individual article scoring..."
+        )
+
+        validated_results = []
+
+        for index, article in enumerate(articles):
+
+            try:
+                scores = score_single_article(
+                    article,
+                    index
+                )
+
+                validated_results.append(scores)
+
+                print(
+                    f"Article {index + 1}: "
+                    f"{scores['importance_score']}/100"
+                )
+
+            except Exception as error:
+
+                print(
+                    f"Article {index + 1} failed: {error}"
+                )
+
+                # Do not invent a score for failed articles.
+                raise RuntimeError(
+                    f"Scoring failed for article {index + 1}. "
+                    "The batch cannot be considered complete."
+                ) from error
 
     print(
         f"Successfully scored {len(validated_results)} articles."

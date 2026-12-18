@@ -3,32 +3,28 @@ import hashlib
 import json
 import re
 
-from collections import defaultdict
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
 
 from app.news.models import NewsArticle
 
 
-# --------------------------------------------------
-# MATCHING CONFIGURATION
-# --------------------------------------------------
+# ==================================================
+# CONFIGURATION
+# ==================================================
 
 DEFAULT_SIMILARITY_THRESHOLD = 0.72
-
-# When event dates are missing, require stronger text similarity.
 MISSING_DATE_THRESHOLD = 0.82
 
-# Compare every article with every member of a group.
-# This prevents weak transitive matches.
+# Minimum source reliability score out of 20.
+MIN_SOURCE_RELIABILITY = 12
 
 
-# --------------------------------------------------
+# ==================================================
 # TEXT NORMALIZATION
-# --------------------------------------------------
+# ==================================================
 
 def normalize_text(value):
-
     if not value:
         return ""
 
@@ -40,7 +36,6 @@ def normalize_text(value):
 
 
 def tokenize(value):
-
     stop_words = {
         "the", "a", "an", "is", "are", "was", "were",
         "in", "on", "at", "to", "of", "for", "and",
@@ -55,12 +50,11 @@ def tokenize(value):
     }
 
 
-# --------------------------------------------------
-# TEXT SIMILARITY
-# --------------------------------------------------
+# ==================================================
+# SIMILARITY
+# ==================================================
 
 def text_similarity(first, second):
-
     first_normalized = normalize_text(first)
     second_normalized = normalize_text(second)
 
@@ -82,7 +76,6 @@ def text_similarity(first, second):
         return sequence_score
 
     intersection = first_tokens & second_tokens
-
     jaccard_score = len(intersection) / len(union)
 
     return (
@@ -92,7 +85,6 @@ def text_similarity(first, second):
 
 
 def article_similarity(first, second):
-
     title_score = text_similarity(
         first.title,
         second.title
@@ -120,47 +112,50 @@ def article_similarity(first, second):
     return title_score
 
 
-# --------------------------------------------------
+# ==================================================
 # DATE COMPATIBILITY
-# --------------------------------------------------
+# ==================================================
+
+def get_event_date(article):
+    if article.event_at:
+        return article.event_at.date()
+
+    if article.event_date:
+        return article.event_date
+
+    return None
+
 
 def dates_compatible(first, second):
+    first_date = get_event_date(first)
+    second_date = get_event_date(second)
 
-    first_date = first.event_at
-    second_date = second.event_at
-
-    # Missing dates are not automatically contradictory,
-    # but they require stronger text similarity later.
+    # Missing dates do not automatically exclude a match.
     if not first_date or not second_date:
         return True
 
     difference = abs(
-        (first_date.date() - second_date.date()).days
+        (first_date - second_date).days
     )
 
     return difference <= 1
 
 
-# --------------------------------------------------
+# ==================================================
 # LOCATION COMPATIBILITY
-# --------------------------------------------------
+# ==================================================
 
 def locations_compatible(first, second):
-
     first_state = normalize_text(first.state)
     second_state = normalize_text(second.state)
 
     first_city = normalize_text(first.city)
     second_city = normalize_text(second.city)
 
-    # Different known states cannot describe the same
-    # geographically local event.
     if first_state and second_state:
         if first_state != second_state:
             return False
 
-    # Different known cities are treated as a conflict
-    # when both articles identify the same state.
     if first_city and second_city:
         if first_city != second_city:
             if first_state and second_state:
@@ -169,12 +164,11 @@ def locations_compatible(first, second):
     return True
 
 
-# --------------------------------------------------
-# SAME EVENT DECISION
-# --------------------------------------------------
+# ==================================================
+# SAME EVENT DETECTION
+# ==================================================
 
 def same_event(first, second):
-
     if not locations_compatible(first, second):
         return False, 0.0
 
@@ -185,24 +179,24 @@ def same_event(first, second):
 
     threshold = DEFAULT_SIMILARITY_THRESHOLD
 
-    if not first.event_at or not second.event_at:
+    if not get_event_date(first) or not get_event_date(second):
         threshold = MISSING_DATE_THRESHOLD
 
     return similarity >= threshold, similarity
 
 
-# --------------------------------------------------
+# ==================================================
 # EVENT FINGERPRINT
-# --------------------------------------------------
+# ==================================================
 
 def create_fingerprint(article):
+    event_date = get_event_date(article)
 
     base_text = "|".join([
         normalize_text(article.title),
         normalize_text(article.state),
         normalize_text(article.city),
-        str(article.event_at.date())
-        if article.event_at else ""
+        str(event_date) if event_date else ""
     ])
 
     return hashlib.sha256(
@@ -210,12 +204,11 @@ def create_fingerprint(article):
     ).hexdigest()
 
 
-# --------------------------------------------------
+# ==================================================
 # SOURCE NORMALIZATION
-# --------------------------------------------------
+# ==================================================
 
 def normalize_source(source):
-
     if not source:
         return "unknown"
 
@@ -227,29 +220,31 @@ def normalize_source(source):
         "indian express": "indian express",
         "the indian express": "indian express",
         "ndtv": "ndtv",
-        "new delhi television": "ndtv"
+        "new delhi television": "ndtv",
+        "hindustan times": "hindustan times",
+        "times of india": "times of india",
+        "reuters": "reuters",
+        "bbc": "bbc",
+        "associated press": "associated press",
+        "pti": "pti"
     }
 
     return aliases.get(source, source)
 
 
-# --------------------------------------------------
-# SAFE EVENT GROUPING
-# --------------------------------------------------
+# ==================================================
+# EVENT GROUPING
+# ==================================================
 
 def can_join_group(article, group_articles):
-
     """
-    An article can join a group only if it matches
-    every article already inside that group.
-
-    This prevents transitive over-grouping.
+    An article must match every article already in a group.
+    This prevents weak transitive duplicate matches.
     """
 
     scores = []
 
     for existing_article in group_articles:
-
         matched, similarity = same_event(
             article,
             existing_article
@@ -267,21 +262,12 @@ def can_join_group(article, group_articles):
 
 
 def build_event_groups(articles):
-
-    """
-    Build conservative groups using complete-link matching.
-
-    Every new article must match every existing group member.
-    """
-
     groups = []
 
     for article in articles:
-
         matching_groups = []
 
         for group_index, group in enumerate(groups):
-
             can_join, group_score = can_join_group(
                 article,
                 group
@@ -293,12 +279,9 @@ def build_event_groups(articles):
                 )
 
         if not matching_groups:
-
             groups.append([article])
             continue
 
-        # If more than one group matches, choose the group
-        # with the strongest minimum pairwise similarity.
         matching_groups.sort(
             key=lambda item: item[1],
             reverse=True
@@ -311,12 +294,47 @@ def build_event_groups(articles):
     return groups
 
 
-# --------------------------------------------------
+# ==================================================
+# CREDIBILITY CHECK
+# ==================================================
+
+def check_basic_credibility(article):
+    """
+    Uses the existing scoring system's source reliability score.
+    Does not require event dates or multiple reporting sources.
+    """
+
+    reliability = article.source_reliability_score
+
+    if reliability is None:
+        return False, "Source reliability score is missing."
+
+    try:
+        reliability = float(reliability)
+    except (TypeError, ValueError):
+        return False, "Source reliability score is invalid."
+
+    if reliability < MIN_SOURCE_RELIABILITY:
+        return (
+            False,
+            f"Source reliability score {reliability}/20 "
+            f"is below the minimum of {MIN_SOURCE_RELIABILITY}/20."
+        )
+
+    if not article.url:
+        return False, "Article URL is missing."
+
+    if not article.title or not article.title.strip():
+        return False, "Article title is missing."
+
+    return True, "Passed basic credibility checks."
+
+
+# ==================================================
 # MAIN DEDUPLICATION ENGINE
-# --------------------------------------------------
+# ==================================================
 
 def analyze_news_articles(db):
-
     articles = (
         db.query(NewsArticle)
         .filter(
@@ -331,25 +349,26 @@ def analyze_news_articles(db):
             "articles_analyzed": 0,
             "event_groups": 0,
             "duplicate_articles": 0,
-            "corroboration_candidates": 0
+            "usable_stories": 0,
+            "low_credibility_stories": 0
         }
 
     grouped_articles = build_event_groups(articles)
 
     event_groups = 0
     duplicate_count = 0
-    corroboration_candidates = 0
+    usable_count = 0
+    low_credibility_count = 0
 
     now = datetime.now(timezone.utc).replace(
         tzinfo=None
     )
 
     for group in grouped_articles:
-
         event_groups += 1
 
-        # Select the article with the highest importance score.
-        # Use the oldest article ID as a tie-breaker.
+        # Keep the highest-priority article as the
+        # representative of the event.
         canonical = sorted(
             group,
             key=lambda article: (
@@ -368,15 +387,18 @@ def analyze_news_articles(db):
 
         source_count = len(unique_sources)
 
-        # This is only a candidate, not proof of independent
-        # reporting or verification.
-        is_candidate = source_count >= 2
+        credibility_passed, credibility_reason = (
+            check_basic_credibility(canonical)
+        )
 
-        if is_candidate:
-            corroboration_candidates += 1
+        if credibility_passed:
+            usable_count += 1
+            canonical_status = "verified"
+        else:
+            low_credibility_count += 1
+            canonical_status = "needs_more_evidence"
 
         for article in group:
-
             article.event_fingerprint = fingerprint
 
             article.duplicate_of_id = (
@@ -397,34 +419,20 @@ def analyze_news_articles(db):
 
             if article.id == canonical.id:
                 article.event_match_score = 1.0
+                article.verification_status = canonical_status
+                article.verification_notes = credibility_reason
             else:
                 article.event_match_score = article_similarity(
                     article,
                     canonical
                 )
 
+                article.verification_status = "duplicate"
+                article.verification_notes = (
+                    f"Duplicate coverage of article ID {canonical.id}."
+                )
+
             article.verification_checked_at = now
-
-            if is_candidate:
-
-                article.verification_status = (
-                    "candidate_corroborated"
-                )
-
-                article.verification_notes = (
-                    f"Potentially reported by {source_count} "
-                    f"distinct source names. Independent "
-                    f"corroboration has not been verified."
-                )
-
-            else:
-
-                article.verification_status = "pending"
-
-                article.verification_notes = (
-                    "Only one distinct source name found "
-                    "in the current event group."
-                )
 
     try:
         db.commit()
@@ -437,5 +445,6 @@ def analyze_news_articles(db):
         "articles_analyzed": len(articles),
         "event_groups": event_groups,
         "duplicate_articles": duplicate_count,
-        "corroboration_candidates": corroboration_candidates
+        "usable_stories": usable_count,
+        "low_credibility_stories": low_credibility_count
     }

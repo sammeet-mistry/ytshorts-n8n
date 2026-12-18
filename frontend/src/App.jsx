@@ -444,7 +444,7 @@ export default function App() {
           )}
         </section>
 
-        <footer className="main-footer"><span>INDIA IN 5 STORIES</span><span>5 STATES · 5 STORIES · 1 DAY</span></footer>
+        <footer className="main-footer"><span>publicnewsbrief</span><span>5 STATES · 5 STORIES · 1 DAY</span></footer>
       </main>
     </div>
   );
