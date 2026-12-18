@@ -231,9 +231,9 @@ def freshness_check(
     Routine republication does not reset article freshness.
     """
 
-    now = normalize_datetime(now)
+    normalized_now = normalize_datetime(now)
 
-    if now is None:
+    if normalized_now is None:
         return False, "Current timestamp is invalid"
 
     timestamp = latest_article_timestamp(article)
