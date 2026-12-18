@@ -176,6 +176,14 @@ def extract_json(content: str | None) -> dict:
 # STATE DETECTION
 # =====================================================
 
+# High-confidence Indian city/locality hints. These are used only when
+# the article text does not already name a state explicitly.
+PLACE_STATE_HINTS = {
+    "asansol": "West Bengal",
+    "chinakuri": "West Bengal",
+    "chinakauri": "West Bengal",
+}
+
 def detect_state_from_text(text: str):
     normalized = normalize_text(text)
 
@@ -204,6 +212,21 @@ def detect_state_from_text(text: str):
     return None
 
 
+def detect_state_from_known_places(text: str):
+    normalized = normalize_text(text)
+
+    for place, state in sorted(
+        PLACE_STATE_HINTS.items(),
+        key=lambda item: len(item[0]),
+        reverse=True,
+    ):
+        pattern = r"(?<![a-z])" + re.escape(place) + r"(?![a-z])"
+        if re.search(pattern, normalized):
+            return state
+
+    return None
+
+
 def detect_state(article: dict, ai_state: Any = None):
     title = article.get("title", "") or ""
     summary = article.get("summary", "") or ""
@@ -223,6 +246,14 @@ def detect_state(article: dict, ai_state: Any = None):
 
     if state:
         return state, "url_rule"
+
+    # A known city or mine name is stronger evidence than an AI guess.
+    # Check title, summary and URL together so location context is not lost.
+    combined_text = " ".join([title, summary, url])
+    state = detect_state_from_known_places(combined_text)
+
+    if state:
+        return state, "place_rule"
 
     if isinstance(ai_state, str):
 
@@ -366,6 +397,9 @@ def validate_extraction(result: Any, article: dict):
 
         elif state_method == "url_rule":
             location_reason = "State identified in article URL."
+
+        elif state_method == "place_rule":
+            location_reason = "State identified from a recognised city or locality in the article."
 
         elif state:
             location_reason = "State identified by AI extraction."
