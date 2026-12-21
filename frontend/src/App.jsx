@@ -316,7 +316,6 @@ export default function App() {
     <div className="app-shell">
       <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
         <div className="brand">
-          <div className="brand-mark"><Globe2 size={23} /></div>
           <div>
             <div className="brand-name">Publicnewsbrief.com</div>
             <div className="brand-caption">NEWS INTELLIGENCE PLATFORM</div>
