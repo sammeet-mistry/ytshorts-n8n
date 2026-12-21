@@ -530,31 +530,86 @@ Return ONLY valid JSON:
 # =====================================================
 
 def call_extraction_model(article: dict) -> dict:
+    """
+    Extract one article with a compact retry.
 
-    prompt = build_prompt(article)
+    Qwen3 can occasionally enter a reasoning/repetition loop on longer
+    extraction prompts. The first attempt uses the full prompt; the retry
+    uses a short prompt and a smaller generation budget. Rule-based
+    extraction remains available to the caller if both attempts fail.
+    """
+    title = str(article.get("title") or "")[:500]
+    summary = str(article.get("summary") or "")[:1800]
+    source = str(article.get("source") or "")[:120]
+    url = str(article.get("url") or "")[:500]
 
-    response = client.chat(
-        model=settings.OLLAMA_MODEL,
-        think=False,
-        format="json",
-        options={
-            "temperature": 0,
-            "top_p": 0.8,
-            "repeat_penalty": 1.15,
-            "num_ctx": 4096,
-            "num_predict": 1024,
-        },
-        messages=[
-            {
-                "role": "user",
-                "content": prompt,
-            }
-        ],
+    compact_prompt = f"""
+/no_think
+Extract fields from this Indian news item. Do not explain or reason.
+Return one JSON object only, with exactly these keys:
+state, city, district, event_date, event_time, event_timezone,
+event_date_evidence, event_time_evidence, category,
+event_description, location_reason, extraction_confidence.
+
+Use an Indian state only (one of the 28 states). Use null when unknown.
+Do not guess dates, times, cities, or districts.
+Allowed categories: {", ".join(CATEGORIES)}
+
+Title: {title}
+Source: {source}
+URL: {url}
+Summary: {summary}
+
+JSON:
+{{
+  "state": null,
+  "city": null,
+  "district": null,
+  "event_date": null,
+  "event_time": null,
+  "event_timezone": null,
+  "event_date_evidence": null,
+  "event_time_evidence": null,
+  "category": "Other Significant Development",
+  "event_description": "",
+  "location_reason": "",
+  "extraction_confidence": 0.0
+}}
+"""
+
+    attempts = [
+        (build_prompt(article), 4096, 768),
+        (compact_prompt, 2048, 384),
+    ]
+    last_error = None
+
+    for attempt_number, (prompt, context_size, output_size) in enumerate(attempts, start=1):
+        try:
+            response = client.chat(
+                model=settings.OLLAMA_MODEL,
+                think=False,
+                format="json",
+                options={
+                    "temperature": 0,
+                    "top_p": 0.8,
+                    "repeat_penalty": 1.2,
+                    "num_ctx": context_size,
+                    "num_predict": output_size,
+                },
+                messages=[{"role": "user", "content": prompt}],
+            )
+            return extract_json(response.message.content)
+        except Exception as error:
+            last_error = error
+            print(
+                f"Article extraction attempt {attempt_number}/2 failed "
+                f"for '{title[:100]}': {error}",
+                flush=True,
+            )
+
+    raise RuntimeError(
+        f"Extraction failed after 2 attempts: {last_error}"
     )
-
-    content = response.message.content
-
-    return extract_json(content)
 
 
 # =====================================================
