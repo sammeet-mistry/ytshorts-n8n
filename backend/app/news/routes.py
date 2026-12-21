@@ -10,6 +10,7 @@ from fastapi import (
     Query
 )
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 
 from app.database import get_database, SessionLocal
 from app.news.models import NewsArticle
@@ -633,6 +634,110 @@ def extract_news(
             status_code=503,
             detail=f"Extraction failed: {str(error)}"
         )
+
+
+# ==================================================
+# DATABASE-WIDE NEWS SEARCH
+# ==================================================
+
+@router.get("/search")
+def search_news(
+    q: str = Query(default="", max_length=300),
+    state: str | None = Query(default=None, max_length=100),
+    city: str | None = Query(default=None, max_length=100),
+    category: str | None = Query(default=None, max_length=100),
+    source: str | None = Query(default=None, max_length=200),
+    verification_status: str | None = Query(default=None, max_length=30),
+    min_score: int | None = Query(default=None, ge=0, le=100),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_database),
+):
+    """
+    Search the complete news database, not just the latest 200 articles.
+    Text search covers headline, summary, extracted event description,
+    publisher and geographic/category metadata.
+    """
+    query = db.query(NewsArticle)
+
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        query = query.filter(or_(
+            NewsArticle.title.ilike(term),
+            NewsArticle.summary.ilike(term),
+            NewsArticle.event_description.ilike(term),
+            NewsArticle.source.ilike(term),
+            NewsArticle.state.ilike(term),
+            NewsArticle.city.ilike(term),
+            NewsArticle.district.ilike(term),
+            NewsArticle.category.ilike(term),
+        ))
+
+    if state:
+        query = query.filter(NewsArticle.state.ilike(f"%{state.strip()}%"))
+    if city:
+        query = query.filter(NewsArticle.city.ilike(f"%{city.strip()}%"))
+    if category:
+        query = query.filter(NewsArticle.category.ilike(f"%{category.strip()}%"))
+    if source:
+        query = query.filter(NewsArticle.source.ilike(f"%{source.strip()}%"))
+    if verification_status:
+        query = query.filter(
+            NewsArticle.verification_status == verification_status.strip()
+        )
+    if min_score is not None:
+        query = query.filter(NewsArticle.importance_score >= min_score)
+    if date_from:
+        query = query.filter(NewsArticle.published_at >= date_from)
+    if date_to:
+        query = query.filter(NewsArticle.published_at < date_to + __import__("datetime").timedelta(days=1))
+
+    total = query.count()
+    articles = (
+        query.order_by(
+            NewsArticle.importance_score.desc().nullslast(),
+            NewsArticle.published_at.desc().nullslast(),
+            NewsArticle.collected_at.desc(),
+        )
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+
+    return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": offset + len(articles) < total,
+        "articles": [
+            {
+                "id": article.id,
+                "title": article.title,
+                "summary": article.summary,
+                "event_description": article.event_description,
+                "source": article.source,
+                "url": article.url,
+                "published_at": article.published_at,
+                "latest_update_at": article.latest_update_at,
+                "event_date": article.event_date,
+                "state": article.state,
+                "city": article.city,
+                "district": article.district,
+                "category": article.category,
+                "importance_score": article.importance_score,
+                "scoring_reason": article.scoring_reason,
+                "verification_status": article.verification_status,
+                "verification_notes": article.verification_notes,
+                "corroborating_source_count": (
+                    article.corroborating_source_count or 0
+                ),
+                "extraction_status": article.extraction_status,
+            }
+            for article in articles
+        ],
+    }
 
 
 # ==================================================
