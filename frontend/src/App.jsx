@@ -318,7 +318,7 @@ export default function App() {
         <div className="brand">
           <div className="brand-mark"><Globe2 size={23} /></div>
           <div>
-            <div className="brand-name">Public News<br /><span>Brief.com</span></div>
+            <div className="brand-name">Publicnewsbrief.com</div>
             <div className="brand-caption">NEWS INTELLIGENCE PLATFORM</div>
           </div>
           <button
@@ -394,7 +394,7 @@ export default function App() {
 
             <div>
               <div className="breadcrumb">
-                PUBLIC NEWS BRIEF.COM <span>/</span> {pageTitle.toUpperCase()}
+                PUBLICNEWSBRIEF.COM <span>/</span> {pageTitle.toUpperCase()}
               </div>
               <h1>{pageTitle}</h1>
             </div>
@@ -1064,7 +1064,7 @@ export default function App() {
         </section>
 
         <footer className="main-footer">
-          <span>Public News Brief.com</span>
+          <span>Publicnewsbrief.com</span>
           <span>5 STATES · 5 STORIES · 1 DAY</span>
         </footer>
 
