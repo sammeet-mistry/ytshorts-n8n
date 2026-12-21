@@ -856,6 +856,84 @@ def retired_human_verification(article_id: int):
 
 
 # ==================================================
+# SELECTION DIAGNOSTICS
+# ==================================================
+
+@router.get("/diagnostics")
+def get_selection_diagnostics(
+    limit: int = Query(default=30, ge=1, le=100),
+    db: Session = Depends(get_database),
+):
+    """
+    Explain why scored/extracted articles are not qualifying.
+    Read-only endpoint: does not modify article or episode data.
+    """
+    from collections import Counter
+
+    now = datetime.utcnow()
+    articles = (
+        db.query(NewsArticle)
+        .filter(NewsArticle.importance_score.isnot(None))
+        .order_by(NewsArticle.importance_score.desc())
+        .all()
+    )
+
+    reason_counts = Counter()
+    status_counts = Counter()
+    inspected = []
+
+    for article in articles:
+        reasons = eligibility_reasons(article, now)
+        status_counts[
+            f"verification_status={article.verification_status or 'missing'}"
+        ] += 1
+        status_counts[
+            f"extraction_status={article.extraction_status or 'missing'}"
+        ] += 1
+
+        if not reasons:
+            status_counts["fully_eligible"] += 1
+        else:
+            for reason in reasons:
+                reason_counts[reason] += 1
+
+        inspected.append({
+            "article_id": article.id,
+            "title": article.title,
+            "importance_score": article.importance_score,
+            "source_reliability_score": article.source_reliability_score,
+            "verification_status": article.verification_status,
+            "extraction_status": article.extraction_status,
+            "extraction_confidence": article.extraction_confidence,
+            "state": article.state,
+            "category": article.category,
+            "event_date": (
+                article.event_date.isoformat()
+                if article.event_date else None
+            ),
+            "event_date_evidence_present": bool(article.event_date_evidence),
+            "event_fingerprint_present": bool(article.event_fingerprint),
+            "published_at": (
+                article.published_at.isoformat()
+                if article.published_at else None
+            ),
+            "eligibility_reasons": reasons,
+        })
+
+    return {
+        "total_scored_articles": len(articles),
+        "fully_eligible_count": status_counts.get("fully_eligible", 0),
+        "reason_counts": dict(reason_counts.most_common()),
+        "pipeline_status_counts": dict(status_counts),
+        "articles": inspected[:limit],
+        "note": (
+            "Read-only diagnostics. No thresholds, verification states, "
+            "or article records were changed."
+        ),
+    }
+
+
+# ==================================================
 # AUTOMATIC EPISODE GENERATION
 # ==================================================
 
