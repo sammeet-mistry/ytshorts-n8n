@@ -1735,3 +1735,25 @@ textarea:focus-visible, select:focus-visible {
   .analytics-detail { padding: 12px; }
   .analytics-metrics-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* PUBLIC NEWS BRIEF.COM BRANDING AND LONG-PAGE NAVIGATION */
+.brand-name {
+  font-size: 14px;
+  line-height: 1.2;
+  letter-spacing: -.35px;
+}
+.brand-name span { color: #d7e5cf; }
+.brand-caption { font-size: 7px; letter-spacing: 1px; }
+.scroll-to-top {
+  position: fixed; right: 26px; bottom: 26px; z-index: 30;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 44px; padding: 0 15px; border: 1px solid #cbd5c9;
+  border-radius: 999px; background: #fff; color: #294b32;
+  box-shadow: 0 5px 20px rgba(25, 40, 28, .14); font-size: 12px;
+  font-weight: 700; cursor: pointer;
+  transition: transform .2s ease, box-shadow .2s ease, background .2s ease;
+}
+.scroll-to-top:hover { background: #f3f7f1; border-color: #9eb49a; box-shadow: 0 7px 22px rgba(25, 40, 28, .18); transform: translateY(-2px); }
+.scroll-to-top:focus-visible { outline: 3px solid #b8cfb7; outline-offset: 3px; }
+@media (max-width: 720px) { .scroll-to-top { right: 16px; bottom: 16px; min-height: 42px; padding: 0 13px; } }

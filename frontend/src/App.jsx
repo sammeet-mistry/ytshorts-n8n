@@ -1,7 +1,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  Activity, AlertCircle, ArrowDownToLine, ArrowRight, BarChart3,
+  Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUp, BarChart3,
   CheckCircle2, ChevronRight, Clock3, Database, FileCheck2,
   Globe2, LayoutDashboard, LoaderCircle, Menu, Newspaper,
   Play, RefreshCw, Search, Settings, ShieldCheck, Sparkles,
@@ -158,6 +158,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   const refreshData = useCallback(async () => {
     const results = await Promise.allSettled([
@@ -247,6 +248,13 @@ export default function App() {
     return () => clearInterval(timer);
   }, [refreshData]);
 
+  useEffect(() => {
+    const handleScroll = () => setShowScrollTop(window.scrollY > 420);
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
   async function runAction(name, action, successMessage) {
     setBusy(name);
     setNotice("");
@@ -310,8 +318,8 @@ export default function App() {
         <div className="brand">
           <div className="brand-mark"><Globe2 size={23} /></div>
           <div>
-            <div className="brand-name">INDIA <span>IN 5</span></div>
-            <div className="brand-caption">EDITORIAL CONTROL ROOM</div>
+            <div className="brand-name">Public News<br /><span>Brief.com</span></div>
+            <div className="brand-caption">NEWS INTELLIGENCE PLATFORM</div>
           </div>
           <button
             className="mobile-close"
@@ -386,7 +394,7 @@ export default function App() {
 
             <div>
               <div className="breadcrumb">
-                INDIA IN 5 STORIES <span>/</span> {pageTitle.toUpperCase()}
+                PUBLIC NEWS BRIEF.COM <span>/</span> {pageTitle.toUpperCase()}
               </div>
               <h1>{pageTitle}</h1>
             </div>
@@ -963,7 +971,7 @@ export default function App() {
                       className="button button-primary"
                       onClick={() => {
                         window.sessionStorage.setItem(
-                          "india5_episode_id",
+                          "publicnewsbrief_episode_id",
                           String(currentEpisode.id)
                         );
                         setActiveTab("studio");
@@ -1009,7 +1017,7 @@ export default function App() {
               <SelectionWorkspace
                 onOpenStudio={(id) => {
                   window.sessionStorage.setItem(
-                    "india5_episode_id",
+                    "publicnewsbrief_episode_id",
                     String(id)
                   );
                   setActiveTab("studio");
@@ -1056,9 +1064,22 @@ export default function App() {
         </section>
 
         <footer className="main-footer">
-          <span>publicnewsbrief</span>
+          <span>Public News Brief.com</span>
           <span>5 STATES · 5 STORIES · 1 DAY</span>
         </footer>
+
+        {showScrollTop && (
+          <button
+            className="scroll-to-top"
+            type="button"
+            aria-label="Scroll to top"
+            title="Back to top"
+            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          >
+            <ArrowUp size={19} />
+            <span>Top</span>
+          </button>
+        )}
       </main>
     </div>
   );
@@ -1274,7 +1295,7 @@ function SelectionWorkspace({ onOpenStudio }) {
 
 function ScriptStudio() {
   const [episodeId, setEpisodeId] = useState(
-    () => window.sessionStorage.getItem("india5_episode_id") || ""
+    () => window.sessionStorage.getItem("publicnewsbrief_episode_id") || ""
   );
   const [episode, setEpisode] = useState(null);
   const [scripts, setScripts] = useState([]);
