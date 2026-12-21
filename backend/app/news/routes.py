@@ -216,7 +216,13 @@ def process_analysis_batch(db: Session, batch_size: int = 5):
     articles = (
         db.query(NewsArticle)
         .filter(analysis_filter())
-        .order_by(\n            func.coalesce(\n                NewsArticle.latest_update_at,\n                NewsArticle.published_at,\n                NewsArticle.collected_at,\n            ).desc()\n        )
+        .order_by(
+            func.coalesce(
+                NewsArticle.latest_update_at,
+                NewsArticle.published_at,
+                NewsArticle.collected_at,
+            ).desc()
+        )
         .limit(batch_size)
         .all()
     )
