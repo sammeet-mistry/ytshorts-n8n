@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -168,7 +168,11 @@ def get_scripts(episode_id: int, db: Session = Depends(get_database)):
 
 
 @router.post("/generate/{episode_id}")
-def generate_scripts(episode_id: int, db: Session = Depends(get_database)):
+def generate_scripts(
+    episode_id: int,
+    force: bool = Query(default=False),
+    db: Session = Depends(get_database),
+):
     episode = db.query(Episode).filter(Episode.id == episode_id).first()
     if not episode:
         raise HTTPException(status_code=404, detail="Episode not found.")
@@ -209,6 +213,13 @@ def generate_scripts(episode_id: int, db: Session = Depends(get_database)):
                 )
                 .first()
             )
+
+            # By default, preserve completed/edited scripts and only generate
+            # missing ones. Set force=true when an editor intentionally wants
+            # to regenerate every selected story.
+            if existing and not force and existing.status in {"generated", "edited"}:
+                generated.append(serialize(existing))
+                continue
 
             prompt = build_script_prompt(article)
             script_text = generate_response(prompt).strip()
@@ -263,7 +274,7 @@ def generate_scripts(episode_id: int, db: Session = Depends(get_database)):
 
     return {
         "status": "success",
-        "message": f"Generated and saved {len(generated)} scripts.",
+        "message": f"Confirmed {len(generated)} saved scripts.",
         "episode_id": episode_id,
         "total": len(generated),
         "scripts": generated,
