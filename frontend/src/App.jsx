@@ -67,6 +67,24 @@ function StatCard({ label, value, detail, icon: Icon }) {
 function ProgressCard({ title, progress, description }) {
   const running = progress?.status === "running";
   const failed = progress?.status === "failed";
+  const isScoring = title.toLowerCase().includes("scoring");
+
+  // The scoring API calls these fields total_analyzed and
+  // remaining_to_analyze. Extraction uses total_extracted and
+  // remaining_unextracted.
+  const processed = isScoring
+    ? progress?.total_analyzed
+    : progress?.total_extracted;
+  const remaining = isScoring
+    ? progress?.remaining_to_analyze
+    : progress?.remaining_unextracted;
+
+  const total = Number(progress?.total_in_pool || 0);
+  const completedCount = Math.max(0, total - Number(remaining ?? total));
+  const percentage = total > 0
+    ? Math.min(100, Math.round((completedCount / total) * 100))
+    : progress?.status === "completed" ? 100 : 0;
+
   return (
     <article className="panel progress-card">
       <div className="panel-heading">
@@ -77,22 +95,20 @@ function ProgressCard({ title, progress, description }) {
         <Status value={progress?.status} />
       </div>
       <div className="progress-numbers">
-        <strong>{progress?.total_scored ?? progress?.total_extracted ?? 0}</strong>
-        <span>processed this run</span>
+        <strong>{processed ?? 0}</strong>
+        <span>{isScoring ? "articles analysed" : "articles extracted"}</span>
       </div>
       <div className="progress-track">
         <div
           className={`progress-fill ${failed ? "progress-failed" : ""}`}
           style={{
-            width: progress?.status === "completed" ? "100%" : running ? "45%" : "0%"
+            width: `${percentage}%`,
           }}
         />
       </div>
       <div className="progress-footer">
         <span>{progress?.batches_completed ?? 0} batches completed</span>
-        <span>
-          {progress?.remaining_unscored ?? progress?.remaining_unextracted ?? "—"} remaining
-        </span>
+        <span>{remaining ?? "—"} remaining</span>
       </div>
       {progress?.error && <p className="error-text">{progress.error}</p>}
     </article>
