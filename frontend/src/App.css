@@ -1686,3 +1686,52 @@ textarea:focus-visible, select:focus-visible {
 @media (max-width: 560px) {
   .analytics-metrics-grid { grid-template-columns: 1fr; }
 }
+
+
+/* Analytics layout: keep cards inside the available panel width. */
+.analytics-detail {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.analytics-metrics-grid {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  align-items: stretch;
+}
+.analytics-metric {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.analytics-metric strong {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.analytics-metric small {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.analytics-links a {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.table-panel,
+.table-scroll {
+  min-width: 0;
+  max-width: 100%;
+}
+.table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+@media (max-width: 680px) {
+  .analytics-detail { padding: 12px; }
+  .analytics-metrics-grid { grid-template-columns: minmax(0, 1fr); }
+}
