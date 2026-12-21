@@ -495,7 +495,6 @@ def get_eligible_stories(db: Session = Depends(get_database)):
             NewsArticle.importance_score >= MINIMUM_IMPORTANCE_SCORE,
             NewsArticle.duplicate_of_id.is_(None),
             NewsArticle.event_fingerprint.isnot(None),
-            NewsArticle.event_date.isnot(None),
         )
         .order_by(NewsArticle.importance_score.desc())
         .all()
