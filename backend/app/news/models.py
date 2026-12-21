@@ -130,3 +130,16 @@ class EpisodeStory(Base):
 
     episode: Mapped["Episode"] = relationship(back_populates="stories")
     article: Mapped["NewsArticle"] = relationship()
+
+
+class EpisodeScript(Base):
+    __tablename__ = "episode_scripts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    episode_story_id: Mapped[int] = mapped_column(Integer, ForeignKey("episode_stories.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    word_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="draft", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
+    episode_story: Mapped["EpisodeStory"] = relationship()
