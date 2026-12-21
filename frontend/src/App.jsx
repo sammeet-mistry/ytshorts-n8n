@@ -588,7 +588,7 @@ export default function App() {
                   <div className="workflow-action-icon"><ShieldCheck /></div>
                   <div className="workflow-action-copy">
                     <strong>Analyse verification</strong>
-                    <span>Group related reports and find corroboration.</span>
+                    <span>Group related reports and compare publisher domains.</span>
                   </div>
                   <button
                     className="button button-secondary"
@@ -848,7 +848,7 @@ export default function App() {
 
               {candidates.length === 0 ? (
                 <div className="panel">
-                  <EmptyState message="No corroboration candidates are currently available." />
+                  <EmptyState message="No publisher corroboration candidates are currently available." />
                 </div>
               ) : (
                 <div className="verification-list">
@@ -899,7 +899,7 @@ export default function App() {
                     >
                       <div className="verification-card-top">
                         <Status value={group.verification_status} />
-                        <span>{group.source_count ?? 0} corroborating sources</span>
+                        <span>{group.source_count ?? 0} publisher domains</span>
                       </div>
                       <h3>{group.title || "Event group"}</h3>
                       <p>
