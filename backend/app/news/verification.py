@@ -391,12 +391,31 @@ def analyze_news_articles(db):
             check_basic_credibility(canonical)
         )
 
-        if credibility_passed:
+        # A reliable publisher is not the same as independent corroboration.
+        # Only label an event auto_verified when at least two distinct publisher
+        # names report the same event and the canonical source passes credibility.
+        independently_reported = source_count >= 2
+
+        if credibility_passed and independently_reported:
             usable_count += 1
             canonical_status = "auto_verified"
+            canonical_notes = (
+                f"{credibility_reason} "
+                f"Found {source_count} distinct reporting sources."
+            )
         else:
             low_credibility_count += 1
             canonical_status = "needs_more_evidence"
+
+            if not credibility_passed:
+                canonical_notes = credibility_reason
+            else:
+                canonical_notes = (
+                    "Source credibility check passed, but independent "
+                    "corroboration was not found. "
+                    f"Distinct reporting sources: {source_count}. "
+                    "Treat this story as single-source until reviewed."
+                )
 
         for article in group:
             article.event_fingerprint = fingerprint
@@ -420,7 +439,7 @@ def analyze_news_articles(db):
             if article.id == canonical.id:
                 article.event_match_score = 1.0
                 article.verification_status = canonical_status
-                article.verification_notes = credibility_reason
+                article.verification_notes = canonical_notes
             else:
                 article.event_match_score = article_similarity(
                     article,
