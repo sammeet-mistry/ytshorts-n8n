@@ -1,5 +1,5 @@
 
-from datetime import date, time
+from datetime import date, datetime, time, timedelta
 from threading import Lock
 
 from fastapi import (
@@ -692,7 +692,7 @@ def search_news(
     if date_from:
         query = query.filter(NewsArticle.published_at >= date_from)
     if date_to:
-        query = query.filter(NewsArticle.published_at < date_to + __import__("datetime").timedelta(days=1))
+        query = query.filter(NewsArticle.published_at < datetime.combine(date_to + timedelta(days=1), datetime.min.time()))
 
     total = query.count()
     articles = (
