@@ -14,7 +14,8 @@ import {
   collectNews, startScoring, startExtraction, analyzeEvents,
   stopExtraction, getSelectionCandidates, saveEpisodeDraft,
   approveEpisode, getScripts, generateScripts, saveScript,
-  getEpisode, getEpisodes, generateEpisode, getTrendingArticles, getArticleAnalytics
+  getEpisode, getEpisodes, generateEpisode, getTrendingArticles, getArticleAnalytics,
+  searchNews
 } from "./services/api";
 
 import "./App.css";
@@ -153,6 +154,9 @@ export default function App() {
   const [currentEpisode, setCurrentEpisode] = useState(null);
 
   const [search, setSearch] = useState("");
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchTotal, setSearchTotal] = useState(0);
+  const [searchLoading, setSearchLoading] = useState(false);
   const [busy, setBusy] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -249,6 +253,53 @@ export default function App() {
   }, [refreshData]);
 
   useEffect(() => {
+    if (activeTab !== "newsroom") return undefined;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setSearchLoading(true);
+      try {
+        const result = await searchNews({
+          q: search,
+          limit: 50,
+          offset: 0,
+        });
+
+        if (!cancelled) {
+          setSearchResults(result.articles || []);
+          setSearchTotal(result.total || 0);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          // Keep the existing newsroom usable if the new search endpoint
+          // is unavailable during a staged deployment.
+          const term = search.trim().toLowerCase();
+          const fallback = articles.filter((article) =>
+            [
+              article.title,
+              article.summary,
+              article.source,
+              article.state,
+              article.city,
+              article.district,
+              article.category,
+            ].some((value) => String(value || "").toLowerCase().includes(term))
+          );
+          setSearchResults(fallback);
+          setSearchTotal(fallback.length);
+        }
+      } finally {
+        if (!cancelled) setSearchLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeTab, search, articles]);
+
+  useEffect(() => {
     const handleScroll = () => setShowScrollTop(window.scrollY > 420);
     handleScroll();
     window.addEventListener("scroll", handleScroll, { passive: true });
@@ -298,15 +349,7 @@ export default function App() {
     }
   }
 
-  const filteredArticles = articles.filter((article) => {
-    const term = search.toLowerCase();
-
-    return (
-      (article.title || "").toLowerCase().includes(term) ||
-      (article.source || "").toLowerCase().includes(term) ||
-      (article.state || "").toLowerCase().includes(term)
-    );
-  });
+  const filteredArticles = searchResults;
 
   const pageTitle =
     navigation.find((item) => item.id === activeTab)?.label ||
@@ -633,17 +676,17 @@ export default function App() {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search title, source or state..."
+                    placeholder="Search headlines, events, people, organisations, locations or topics..."
                   />
                 </div>
                 <span className="result-count">
-                  {filteredArticles.length} articles
+                  {searchLoading ? "Searching…" : `${searchTotal} matching articles`}
                 </span>
               </div>
 
               <div className="panel table-panel">
-                {loading ? (
-                  <EmptyState message="Loading articles..." />
+                {loading || searchLoading && filteredArticles.length === 0 ? (
+                  <EmptyState message="Searching your news database..." />
                 ) : filteredArticles.length === 0 ? (
                   <EmptyState message="No matching articles found." />
                 ) : (
