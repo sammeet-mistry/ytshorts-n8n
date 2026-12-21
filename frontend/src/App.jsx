@@ -14,7 +14,7 @@ import {
   collectNews, startScoring, startExtraction, analyzeEvents,
   stopExtraction, getSelectionCandidates, saveEpisodeDraft,
   approveEpisode, getScripts, generateScripts, saveScript,
-  getEpisode, getEpisodes, generateEpisode
+  getEpisode, getEpisodes, generateEpisode, getTrendingArticles
 } from "./services/api";
 
 import "./App.css";
@@ -22,6 +22,7 @@ import "./App.css";
 const navigation = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "newsroom", label: "Newsroom", icon: Newspaper },
+  { id: "trending", label: "Trending intelligence", icon: Activity },
   { id: "verification", label: "Verification", icon: ShieldCheck },
   { id: "selection", label: "Story selection", icon: FileCheck2 },
   { id: "studio", label: "Video studio", icon: Video },
@@ -139,6 +140,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState("overview");
   const [stats, setStats] = useState(null);
   const [articles, setArticles] = useState([]);
+  const [trendingArticles, setTrendingArticles] = useState([]);
+  const [trendingInfo, setTrendingInfo] = useState(null);
   const [topNews, setTopNews] = useState([]);
   const [groups, setGroups] = useState([]);
   const [candidates, setCandidates] = useState([]);
@@ -164,6 +167,7 @@ export default function App() {
       getScoringProgress(),
       getExtractionProgress(),
       getEpisodes(),
+      getTrendingArticles(),
     ]);
 
     const setters = [
@@ -191,6 +195,12 @@ export default function App() {
         setters[index](value);
       }
     });
+
+    const trendingResult = results[8];
+    if (trendingResult.status === "fulfilled") {
+      setTrendingArticles(trendingResult.value.articles || []);
+      setTrendingInfo(trendingResult.value);
+    }
 
     const episodeResult = results[7];
 
@@ -649,6 +659,49 @@ export default function App() {
                   </div>
                 )}
               </div>
+            </>
+          )}
+
+
+          {activeTab === "trending" && (
+            <>
+              <div className="welcome-row">
+                <div>
+                  <div className="eyebrow">NEWS INTELLIGENCE</div>
+                  <h2>Article-by-article trending signals</h2>
+                  <p>Editorial importance and estimated attention are shown separately. The trending score is a transparent proxy, not actual readership.</p>
+                </div>
+                <span className="result-count">{trendingArticles.length} articles ranked</span>
+              </div>
+              <div className="notice-panel">
+                <Activity size={18} />
+                <span>Actual publisher views, Google search interest and social engagement are not supplied by ordinary RSS feeds. Those fields are shown as unavailable rather than invented. Current ranking uses recency, corroborating coverage and existing AI scores.</span>
+              </div>
+              <div className="panel table-panel">
+                <div className="table-scroll">
+                  <table>
+                    <thead><tr><th>RANK / ARTICLE</th><th>TREND / 100</th><th>EDITORIAL / 100</th><th>COVERAGE</th><th>AGE</th><th>VIEWS</th><th>STATE</th></tr></thead>
+                    <tbody>
+                      {trendingArticles.map((article, index) => (
+                        <tr key={article.id}>
+                          <td className="article-title-cell">
+                            <a href={article.url} target="_blank" rel="noreferrer">{String(index + 1).padStart(2, "0")}. {article.title}</a>
+                            <small>{article.source || "Unknown publisher"} · {article.category || "Uncategorised"}</small>
+                          </td>
+                          <td><strong>{article.trending_score}/100</strong></td>
+                          <td>{article.importance_score ?? "—"}</td>
+                          <td>{article.publisher_coverage_count} source(s)</td>
+                          <td>{article.article_age_hours == null ? "Unknown" : article.article_age_hours + "h"}</td>
+                          <td title={article.article_views_status}>Not provided</td>
+                          <td>{article.state || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {!trendingArticles.length && <EmptyState message="No articles collected yet. Run RSS collection first." />}
+              </div>
+              <p className="result-count">Ranking: {trendingInfo?.ranking_type || "loading"} · Refreshes with the dashboard.</p>
             </>
           )}
 

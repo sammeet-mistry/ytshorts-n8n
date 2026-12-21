@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_database
 from app.news.models import NewsArticle, Episode, EpisodeStory
+from app.news.trending_routes import article_trending_metrics
 
 
 router = APIRouter(
@@ -326,8 +327,13 @@ def rank_article(article: NewsArticle):
     Other available editorial scores break ties.
     """
 
+    editorial = float(article.importance_score or 0)
+    trend = float(article_trending_metrics(article)["trending_score"])
+    # Editorial importance remains dominant; attention signals refine the order.
+    combined = (editorial * 0.70) + (trend * 0.30)
     return (
-        article.importance_score or 0,
+        combined,
+        editorial,
         article.public_impact_score or 0,
         article.significance_score or 0,
         article.recency_score or 0,

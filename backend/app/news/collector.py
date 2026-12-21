@@ -15,6 +15,21 @@ RSS_FEEDS = {
     "NDTV": (
         "https://feeds.feedburner.com/ndtvnews-india-news"
     ),
+    "News18 India": (
+        "https://www.news18.com/commonfeeds/v1/eng/rss/india.xml"
+    ),
+    "Firstpost India": (
+        "https://www.firstpost.com/commonfeeds/v1/mfp/rss/india.xml"
+    ),
+    "ABP Live India": (
+        "https://news.abplive.com/news/india/feed"
+    ),
+    "Onmanorama India": (
+        "https://www.onmanorama.com/news/india.feeds.onmrss.xml"
+    ),
+    "Scroll": (
+        "https://feeds.feedburner.com/ScrollinArticles.rss"
+    ),
 }
 
 WINDOW_HOURS = 24
