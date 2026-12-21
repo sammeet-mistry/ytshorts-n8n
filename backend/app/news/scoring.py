@@ -530,6 +530,39 @@ RETURN ONLY THIS JSON:
 
 
 # =====================================================
+# STRUCTURED OUTPUT SCHEMA
+# =====================================================
+
+def build_analysis_schema():
+    """Constrain Ollama/Qwen to the exact structure the scorer consumes."""
+    score_properties = {
+        "public_impact_score": {"type": "integer", "minimum": 0, "maximum": 25},
+        "significance_score": {"type": "integer", "minimum": 0, "maximum": 20},
+        "recency_score": {"type": "integer", "minimum": 0, "maximum": 20},
+        "source_reliability_score": {"type": "integer", "minimum": 0, "maximum": 20},
+        "audience_interest_score": {"type": "integer", "minimum": 0, "maximum": 15},
+        "scoring_reason": {"type": "string"},
+    }
+
+    return {
+        "type": "object",
+        "properties": {
+            "results": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": score_properties,
+                    "required": list(score_properties.keys()),
+                    "additionalProperties": False,
+                },
+            }
+        },
+        "required": ["results"],
+        "additionalProperties": False,
+    }
+
+
+# =====================================================
 # QWEN ANALYSIS REQUEST
 # =====================================================
 
@@ -541,7 +574,9 @@ def call_analysis_model(articles):
         response = client.chat(
             model=settings.OLLAMA_MODEL,
             think=False,
-            format="json",
+            # JSON Schema is stricter than format="json" and prevents
+            # Qwen from returning an object without the required results array.
+            format=build_analysis_schema(),
             options={
                 "temperature": 0,
                 "num_ctx": 8192,
@@ -587,8 +622,12 @@ def call_analysis_model(articles):
     results = data.get("results")
 
     if not isinstance(results, list):
+        returned_keys = ", ".join(str(key) for key in data.keys())
         raise ValueError(
-            "Qwen response has no valid results list."
+            "Qwen returned valid JSON but omitted the required "
+            "'results' array. "
+            f"Returned keys: [{returned_keys}]. "
+            f"Response preview: {content[:500]}"
         )
 
     if len(results) != len(articles):
