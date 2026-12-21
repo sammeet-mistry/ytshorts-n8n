@@ -49,3 +49,18 @@ export const stopExtraction = () =>
 
 export const analyzeEvents = () =>
   request("/verification/analyze", { method: "POST" });
+
+export const getEpisodes = () => request("/selection/episodes");
+export const generateEpisode = () =>
+  request("/selection/episodes/generate", { method: "POST" });
+export const generateEpisodeScripts = (episodeId) =>
+  request(`/scripting/episodes/${episodeId}/generate`, { method: "POST" });
+export const getEpisodeScripts = (episodeId) =>
+  request(`/scripting/episodes/${episodeId}`);
+export const updateScript = (scriptId, content) =>
+  request(`/scripting/scripts/${scriptId}`, {
+    method: "PUT",
+    body: JSON.stringify({ content }),
+  });
+export const approveScript = (scriptId) =>
+  request(`/scripting/scripts/${scriptId}/approve`, { method: "POST" });
