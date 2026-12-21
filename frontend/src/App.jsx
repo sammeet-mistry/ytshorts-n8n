@@ -803,8 +803,7 @@ export default function App() {
                   <div className="eyebrow">EVENT VALIDATION</div>
                   <h2>Verification centre</h2>
                   <p>
-                    Inspect event groups and independent-source
-                    corroboration candidates.
+                    Inspect event groups and publisher-domain corroboration signals.
                   </p>
                 </div>
                 <button
@@ -833,9 +832,9 @@ export default function App() {
                   icon={Database}
                 />
                 <StatCard
-                  label="Corroboration candidates"
+                  label="Publisher corroboration candidates"
                   value={candidates.length}
-                  detail="Awaiting editorial review"
+                  detail="Automated evidence review"
                   icon={CheckCircle2}
                 />
               </div>
@@ -944,8 +943,7 @@ export default function App() {
                   <div className="eyebrow">EDITORIAL PRIORITISATION</div>
                   <h2>Story selection</h2>
                   <p>
-                    Automatically select the five strongest eligible stories,
-                    one per state, or manually curate an episode.
+                    Automatically select the five strongest eligible stories, or manually curate an episode.
                   </p>
                 </div>
 
@@ -1027,9 +1025,7 @@ export default function App() {
                     <div className="notice-panel">
                       <AlertCircle size={18} />
                       <span>
-                        Not enough stories passed all freshness, evidence,
-                        verification, confidence and five-distinct-state
-                        checks. No weak stories have been added.
+                        Not enough stories passed the freshness, evidence, verification and confidence checks. No weak stories have been added.
                       </span>
                     </div>
                   )}
@@ -1107,7 +1103,7 @@ export default function App() {
 
         <footer className="main-footer">
           <span>Publicnewsbrief.com</span>
-          <span>5 STATES · 5 STORIES · 1 DAY</span>
+          <span>5 STORIES · 1 DAILY EDITION</span>
         </footer>
 
         {showScrollTop && (
@@ -1234,8 +1230,7 @@ function SelectionWorkspace({ onOpenStudio }) {
         <div>
           <strong>{selected.length}/5 stories selected</strong>
           <p>
-            Choose up to five extracted stories. The episode requires
-            five different states.
+            Choose any five distinct extracted stories. State is shown as context, not a selection restriction.
           </p>
         </div>
 
