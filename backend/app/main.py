@@ -10,7 +10,7 @@ from app.news.models import (
     NewsArticle,
     Episode,
     EpisodeStory,
-    StoryScript,
+    EpisodeScript,
 )
 
 # Import application routers.
