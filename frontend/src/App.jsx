@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, BarChart3,
   CheckCircle2, ChevronRight, Clock3, Database, FileCheck2,
@@ -14,7 +14,7 @@ import {
   collectNews, startScoring, startExtraction, analyzeEvents,
   stopExtraction, getSelectionCandidates, saveEpisodeDraft,
   approveEpisode, getScripts, generateScripts, saveScript,
-  getEpisode, getEpisodes, generateEpisode, getTrendingArticles
+  getEpisode, getEpisodes, generateEpisode, getTrendingArticles, getArticleAnalytics
 } from "./services/api";
 
 import "./App.css";
@@ -142,6 +142,8 @@ export default function App() {
   const [articles, setArticles] = useState([]);
   const [trendingArticles, setTrendingArticles] = useState([]);
   const [trendingInfo, setTrendingInfo] = useState(null);
+  const [articleAnalytics, setArticleAnalytics] = useState({});
+  const [analyticsLoading, setAnalyticsLoading] = useState({});
   const [topNews, setTopNews] = useState([]);
   const [groups, setGroups] = useState([]);
   const [candidates, setCandidates] = useState([]);
@@ -260,6 +262,18 @@ export default function App() {
       return null;
     } finally {
       setBusy("");
+    }
+  }
+
+  async function loadArticleAnalytics(articleId) {
+    setAnalyticsLoading((current) => ({ ...current, [articleId]: true }));
+    try {
+      const data = await getArticleAnalytics(articleId);
+      setArticleAnalytics((current) => ({ ...current, [articleId]: data }));
+    } catch (err) {
+      setArticleAnalytics((current) => ({ ...current, [articleId]: { error: err.message || "Unable to load analytics." } }));
+    } finally {
+      setAnalyticsLoading((current) => ({ ...current, [articleId]: false }));
     }
   }
 
@@ -668,40 +682,66 @@ export default function App() {
               <div className="welcome-row">
                 <div>
                   <div className="eyebrow">NEWS INTELLIGENCE</div>
-                  <h2>Article-by-article trending signals</h2>
-                  <p>Editorial importance and estimated attention are shown separately. The trending score is a transparent proxy, not actual readership.</p>
+                  <h2>Cross-platform article analytics</h2>
+                  <p>Open any story to check matching news coverage, Reddit discussion and YouTube video views.</p>
                 </div>
                 <span className="result-count">{trendingArticles.length} articles ranked</span>
               </div>
               <div className="notice-panel">
                 <Activity size={18} />
-                <span>Actual publisher views, Google search interest and social engagement are not supplied by ordinary RSS feeds. Those fields are shown as unavailable rather than invented. Current ranking uses recency, corroborating coverage and existing AI scores.</span>
+                <span>These are story-level signals, not publisher page views. Publisher views remain private unless the publisher shares analytics. Google Trends and YouTube API access may require provider setup.</span>
               </div>
               <div className="panel table-panel">
                 <div className="table-scroll">
                   <table>
-                    <thead><tr><th>RANK / ARTICLE</th><th>TREND / 100</th><th>EDITORIAL / 100</th><th>COVERAGE</th><th>AGE</th><th>VIEWS</th><th>STATE</th></tr></thead>
+                    <thead><tr><th>ARTICLE</th><th>TREND / 100</th><th>EDITORIAL</th><th>NEWS COVERAGE</th><th>AGE</th><th>ANALYTICS</th></tr></thead>
                     <tbody>
-                      {trendingArticles.map((article, index) => (
-                        <tr key={article.id}>
-                          <td className="article-title-cell">
-                            <a href={article.url} target="_blank" rel="noreferrer">{String(index + 1).padStart(2, "0")}. {article.title}</a>
-                            <small>{article.source || "Unknown publisher"} · {article.category || "Uncategorised"}</small>
-                          </td>
-                          <td><strong>{article.trending_score}/100</strong></td>
-                          <td>{article.importance_score ?? "—"}</td>
-                          <td>{article.publisher_coverage_count} source(s)</td>
-                          <td>{article.article_age_hours == null ? "Unknown" : article.article_age_hours + "h"}</td>
-                          <td title={article.article_views_status}>Not provided</td>
-                          <td>{article.state || "—"}</td>
-                        </tr>
-                      ))}
+                      {trendingArticles.map((article, index) => {
+                        const analytics = articleAnalytics[article.id];
+                        const metrics = analytics?.metrics || {};
+                        const expanded = Boolean(analytics);
+                        return (
+                          <React.Fragment key={article.id}>
+                            <tr>
+                              <td className="article-title-cell">
+                                <a href={article.url} target="_blank" rel="noreferrer">{String(index + 1).padStart(2, "0")}. {article.title}</a>
+                                <small>{article.source || "Unknown publisher"} · {article.category || "Uncategorised"} · {article.state || "State unknown"}</small>
+                              </td>
+                              <td><strong>{article.trending_score}/100</strong></td>
+                              <td>{article.importance_score ?? "—"}/100</td>
+                              <td>{article.publisher_coverage_count ?? 0} publisher(s)</td>
+                              <td>{article.article_age_hours == null ? "Unknown" : article.article_age_hours + "h"}</td>
+                              <td><button className="button button-secondary" disabled={!!analyticsLoading[article.id]} onClick={() => loadArticleAnalytics(article.id)}>{analyticsLoading[article.id] ? "Checking…" : expanded ? "Refresh signals" : "View analytics"}</button></td>
+                            </tr>
+                            {expanded && (
+                              <tr><td colSpan={6}>
+                                <div className="analytics-detail">
+                                  {analytics.error ? <p className="error-text">{analytics.error}</p> : (
+                                    <>
+                                      <div className="analytics-metrics-grid">
+                                        <div className="analytics-metric"><span>Publisher page views</span><strong>Not public</strong><small>Requires publisher analytics access</small></div>
+                                        <div className="analytics-metric"><span>GDELT coverage volume · 7 days</span><strong>{metrics.gdelt?.status === "measured" ? metrics.gdelt.total : "Unavailable"}</strong><small>{metrics.gdelt?.status === "measured" ? "Matching news coverage signal" : metrics.gdelt?.reason || "Provider did not return data"}</small></div>
+                                        <div className="analytics-metric"><span>Reddit discussions</span><strong>{metrics.reddit?.status === "measured" ? metrics.reddit.post_count : "Unavailable"}</strong><small>{metrics.reddit?.status === "measured" ? metrics.reddit.upvotes + " upvotes · " + metrics.reddit.comments + " comments" : metrics.reddit?.reason || "Provider did not return data"}</small></div>
+                                        <div className="analytics-metric"><span>YouTube matching views</span><strong>{metrics.youtube?.status === "measured" ? Number(metrics.youtube.views || 0).toLocaleString("en-IN") : "Not connected"}</strong><small>{metrics.youtube?.status === "measured" ? metrics.youtube.video_count + " matching videos" : metrics.youtube?.reason || "Add YouTube API key to enable"}</small></div>
+                                        <div className="analytics-metric"><span>Google Trends</span><strong>Not connected</strong><small>Relative search interest integration pending</small></div>
+                                      </div>
+                                      {metrics.reddit?.posts?.length > 0 && <div className="analytics-links"><strong>Matching Reddit discussions</strong>{metrics.reddit.posts.slice(0, 5).map((post, postIndex) => <a key={postIndex} href={post.url} target="_blank" rel="noreferrer">r/{post.subreddit}: {post.title} · {post.score} points · {post.comments} comments</a>)}</div>}
+                                      {metrics.youtube?.videos?.length > 0 && <div className="analytics-links"><strong>Matching YouTube videos</strong>{metrics.youtube.videos.slice(0, 5).map((video) => <a key={video.url} href={video.url} target="_blank" rel="noreferrer">{video.title} · {video.views.toLocaleString("en-IN")} views · {video.channel}</a>)}</div>}
+                                      <small className="analytics-footnote">{analytics.methodology} Checked {formatDate(analytics.checked_at)}.</small>
+                                    </>
+                                  )}
+                                </div>
+                              </td></tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
                 {!trendingArticles.length && <EmptyState message="No articles collected yet. Run RSS collection first." />}
               </div>
-              <p className="result-count">Ranking: {trendingInfo?.ranking_type || "loading"} · Refreshes with the dashboard.</p>
+              <p className="result-count">The rank remains an editorial/recency proxy; external measurements are shown separately and never presented as article page views.</p>
             </>
           )}
 
