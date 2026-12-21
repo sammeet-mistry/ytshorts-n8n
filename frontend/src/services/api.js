@@ -44,6 +44,9 @@ export const getTopNews = () => request("/news/top?limit=20");
 
 export const getTrendingArticles = () => request("/trending/articles?limit=200");
 
+export const getArticleAnalytics = (articleId) =>
+  request(`/trending/analytics/${articleId}`);
+
 // ==================================================
 // SCORING AND EXTRACTION
 // ==================================================
