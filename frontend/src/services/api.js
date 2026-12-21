@@ -40,6 +40,18 @@ export const getNewsStats = () => request("/news/stats");
 
 export const getArticles = () => request("/news/?limit=200");
 
+export const searchNews = (filters = {}) => {
+  const params = new URLSearchParams();
+
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim() !== "") {
+      params.set(key, String(value).trim());
+    }
+  });
+
+  return request(`/news/search?${params.toString()}`);
+};
+
 export const getTopNews = () => request("/news/top?limit=20");
 
 export const getTrendingArticles = () => request("/trending/articles?limit=200");
