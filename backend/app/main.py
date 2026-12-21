@@ -23,6 +23,7 @@ from app.news.selection_routes import (
     router as selection_router
 )
 from app.news.scripts_routes import router as scripts_router
+from app.news.trending_routes import router as trending_router
 
 
 # Create any missing database tables.
@@ -57,6 +58,7 @@ app.include_router(news_router)
 app.include_router(verification_router)
 app.include_router(selection_router)
 app.include_router(scripts_router)
+app.include_router(trending_router)
 
 
 @app.get("/")
