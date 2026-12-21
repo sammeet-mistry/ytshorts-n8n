@@ -5,6 +5,7 @@ from typing import Optional
 from urllib.parse import quote_plus
 
 import requests
+import feedparser
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -141,6 +142,32 @@ def _reddit_discussion(title: str):
         return {"status": "unavailable", "source": "Reddit", "reason": str(exc)[:180]}
 
 
+def _google_trends_signal(title: str):
+    """Match article terms against Google's public India trending-search RSS feed."""
+    try:
+        feed = feedparser.parse("https://trends.google.com/trending/rss?geo=IN")
+        terms = {word.lower() for word in re.findall(r"[A-Za-z0-9]{4,}", title)}
+        matches = []
+        for entry in feed.entries:
+            trend = entry.get("title", "")
+            trend_terms = {word.lower() for word in re.findall(r"[A-Za-z0-9]{4,}", trend)}
+            overlap = terms & trend_terms
+            if overlap:
+                matches.append({
+                    "query": trend,
+                    "approx_traffic": entry.get("ht_approx_traffic"),
+                    "matched_terms": sorted(overlap),
+                })
+        return {
+            "status": "measured" if matches else "no_match",
+            "source": "Google Trends India daily trending searches",
+            "matched_queries": matches[:10],
+            "note": "This matches the article title against currently trending India searches; it is not a historical per-article search-volume series.",
+        }
+    except Exception as exc:
+        return {"status": "unavailable", "source": "Google Trends", "reason": str(exc)[:180]}
+
+
 def _youtube_views(title: str):
     key = os.getenv("YOUTUBE_API_KEY")
     if not key:
@@ -191,7 +218,7 @@ def get_article_analytics(article_id: int, db: Session = Depends(get_database)):
             "gdelt": _gdelt_coverage(title),
             "reddit": _reddit_discussion(title),
             "youtube": _youtube_views(title),
-            "google_trends": {"status": "not_connected", "source": "Google Trends", "note": "Google Trends relative-interest integration is not enabled yet."},
+            "google_trends": _google_trends_signal(title),
         },
         "methodology": "GDELT measures matching news coverage, Reddit measures matching public posts and discussion, and YouTube measures views on matching videos. These are separate signals and are not combined into a fake article-view count.",
     }
