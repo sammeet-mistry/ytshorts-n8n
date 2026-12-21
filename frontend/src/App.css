@@ -1763,22 +1763,24 @@ textarea:focus-visible, select:focus-visible {
 .brand {
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 .brand-name {
   display: block;
   white-space: nowrap;
   overflow: visible;
   font-family: Manrope, sans-serif;
-  font-size: 12px;
+  font-size: 17px;
   font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: -.35px;
+  line-height: 1.2;
+  letter-spacing: -.6px;
   color: #ffffff;
 }
 .brand-caption {
   white-space: nowrap;
-  font-size: 7px;
-  letter-spacing: 1.05px;
-  line-height: 1.35;
+  font-size: 8px;
+  letter-spacing: 1.1px;
+  line-height: 1.4;
   color: #a3aa9f;
+  margin-top: 5px;
 }
