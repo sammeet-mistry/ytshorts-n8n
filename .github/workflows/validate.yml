@@ -1,0 +1,50 @@
+name: Validate application
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - feature/automated-story-selection
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Compile backend
+        working-directory: backend
+        run: python -m compileall -q app
+      - name: Check PostgreSQL URL normalization
+        working-directory: backend
+        run: |
+          python -c "from app.database import normalize_database_url; assert normalize_database_url('postgres://u:p@host/db') == 'postgresql+psycopg://u:p@host/db'; assert normalize_database_url('postgresql://u:p@host/db') == 'postgresql+psycopg://u:p@host/db'; assert normalize_database_url('sqlite:///./india5.db') == 'sqlite:///./india5.db'; print('Database URL checks passed')"
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build

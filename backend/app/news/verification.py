@@ -393,7 +393,7 @@ def analyze_news_articles(db):
 
         if credibility_passed:
             usable_count += 1
-            canonical_status = "verified"
+            canonical_status = "auto_verified"
         else:
             low_credibility_count += 1
             canonical_status = "needs_more_evidence"

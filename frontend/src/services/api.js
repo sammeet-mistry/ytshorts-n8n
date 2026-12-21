@@ -12,55 +12,137 @@ async function request(path, options = {}) {
   });
 
   const contentType = response.headers.get("content-type");
+
   const data = contentType?.includes("application/json")
     ? await response.json()
     : await response.text();
 
   if (!response.ok) {
     const message =
-      typeof data === "object" ? data.detail || data.message : data;
-    throw new Error(message || `API error: ${response.status}`);
+      typeof data === "object"
+        ? data.detail || data.message
+        : data;
+
+    throw new Error(
+      (typeof message === "string" ? message : JSON.stringify(message)) ||
+        `API error: ${response.status}`
+    );
   }
 
   return data;
 }
 
+// ==================================================
+// NEWS
+// ==================================================
+
 export const getNewsStats = () => request("/news/stats");
+
 export const getArticles = () => request("/news/?limit=200");
+
 export const getTopNews = () => request("/news/top?limit=20");
 
-export const getScoringProgress = () => request("/news/score/progress");
-export const getExtractionProgress = () => request("/news/extract/progress");
+// ==================================================
+// SCORING AND EXTRACTION
+// ==================================================
 
-export const getEventGroups = () => request("/verification/groups");
-export const getCandidates = () => request("/verification/candidates");
+export const getScoringProgress = () =>
+  request("/news/score/progress");
+
+export const getExtractionProgress = () =>
+  request("/news/extract/progress");
 
 export const collectNews = () =>
   request("/news/collect", { method: "POST" });
 
 export const startScoring = (batchSize = 1) =>
-  request(`/news/score/all?batch_size=${batchSize}`, { method: "POST" });
+  request(`/news/score/all?batch_size=${batchSize}`, {
+    method: "POST",
+  });
 
 export const startExtraction = (batchSize = 2) =>
-  request(`/news/extract/all?batch_size=${batchSize}`, { method: "POST" });
+  request(`/news/extract/all?batch_size=${batchSize}`, {
+    method: "POST",
+  });
 
 export const stopExtraction = () =>
   request("/news/extract/stop", { method: "POST" });
 
+// ==================================================
+// VERIFICATION
+// ==================================================
+
+export const getEventGroups = () =>
+  request("/verification/groups");
+
+export const getCandidates = () =>
+  request("/verification/candidates");
+
 export const analyzeEvents = () =>
   request("/verification/analyze", { method: "POST" });
 
-export const getEpisodes = () => request("/selection/episodes");
+// ==================================================
+// AUTOMATIC EPISODE SELECTION
+// ==================================================
+
+export const getEpisodes = () =>
+  request("/selection/episodes");
+
 export const generateEpisode = () =>
-  request("/selection/episodes/generate", { method: "POST" });
-export const generateEpisodeScripts = (episodeId) =>
-  request(`/scripting/episodes/${episodeId}/generate`, { method: "POST" });
-export const getEpisodeScripts = (episodeId) =>
-  request(`/scripting/episodes/${episodeId}`);
-export const updateScript = (scriptId, content) =>
-  request(`/scripting/scripts/${scriptId}`, {
-    method: "PUT",
-    body: JSON.stringify({ content }),
+  request("/selection/episodes/generate", {
+    method: "POST",
   });
-export const approveScript = (scriptId) =>
-  request(`/scripting/scripts/${scriptId}/approve`, { method: "POST" });
+
+export const getEligibleStories = () =>
+  request("/selection/eligible");
+
+// ==================================================
+// MANUAL EDITORIAL SELECTION
+// ==================================================
+
+export const getSelectionCandidates = () =>
+  request("/selection/candidates?limit=200");
+
+export const saveEpisodeDraft = (articleIds) =>
+  request("/selection/episodes/draft", {
+    method: "POST",
+    body: JSON.stringify({
+      article_ids: articleIds,
+    }),
+  });
+
+export const updateEpisodeStories = (episodeId, articleIds) =>
+  request(`/selection/episodes/${episodeId}/stories`, {
+    method: "PUT",
+    body: JSON.stringify({
+      article_ids: articleIds,
+    }),
+  });
+
+export const approveEpisode = (episodeId) =>
+  request(`/selection/episodes/${episodeId}/approve`, {
+    method: "POST",
+  });
+
+export const getEpisode = (episodeId) =>
+  request(`/selection/episodes/${episodeId}`);
+
+// ==================================================
+// SCRIPT STUDIO
+// ==================================================
+
+export const getScripts = (episodeId) =>
+  request(`/scripts/${episodeId}`);
+
+export const generateScripts = (episodeId) =>
+  request(`/scripts/generate/${episodeId}`, {
+    method: "POST",
+  });
+
+export const saveScript = (scriptId, scriptText) =>
+  request(`/scripts/${scriptId}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      script_text: scriptText,
+    }),
+  });

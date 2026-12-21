@@ -22,7 +22,7 @@ from app.news.verification_routes import (
 from app.news.selection_routes import (
     router as selection_router
 )
-from app.scripting.routes import router as scripting_router
+from app.news.scripts_routes import router as scripts_router
 
 
 # Create any missing database tables.
@@ -56,7 +56,7 @@ app.include_router(ai_router)
 app.include_router(news_router)
 app.include_router(verification_router)
 app.include_router(selection_router)
-app.include_router(scripting_router)
+app.include_router(scripts_router)
 
 
 @app.get("/")

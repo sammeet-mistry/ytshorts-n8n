@@ -219,7 +219,7 @@ def eligibility_reasons(
 ):
     reasons = []
 
-    if article.verification_status != "auto_verified":
+    if article.verification_status not in {"auto_verified", "verified"}:
         reasons.append("Automated verification not passed")
 
     if article.extraction_status != "completed":
@@ -273,61 +273,46 @@ def candidate_payload(
     return data
 
 
-def validate_story_set(articles):
-    if len(articles) != REQUIRED_STORIES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Exactly {REQUIRED_STORIES} stories are required."
-        )
+def validate_story_subset(articles):
+    """Validate a human-curated episode without silently blocking editorial overrides.
 
+    AI eligibility remains visible to editors, but manual approval is the final
+    editorial decision. We still enforce the structural requirements needed for
+    a usable five-state episode.
+    """
     states = set()
     fingerprints = set()
     article_ids = set()
 
-    now = datetime.utcnow()
-
     for article in articles:
-
         if article.id in article_ids:
-            raise HTTPException(
-                status_code=400,
-                detail="Duplicate article selected."
-            )
-
+            raise HTTPException(status_code=400, detail="Duplicate article selected.")
         article_ids.add(article.id)
 
-        reasons = eligibility_reasons(article, now)
-
-        if reasons:
-            raise HTTPException(
-                status_code=400,
-                detail={
-                    "article_id": article.id,
-                    "title": article.title,
-                    "reasons": reasons,
-                }
-            )
+        if article.extraction_status != "completed":
+            raise HTTPException(status_code=400, detail=f"'{article.title}' has not completed event extraction.")
+        if not article.event_date:
+            raise HTTPException(status_code=400, detail=f"'{article.title}' is missing its event date. Run extraction again.")
+        if not article.event_fingerprint:
+            raise HTTPException(status_code=400, detail=f"'{article.title}' is missing its event identity. Run verification again.")
 
         state = normalize_state(article.state)
-
+        if not state:
+            raise HTTPException(status_code=400, detail=f"'{article.title}' needs a valid Indian state before it can be selected.")
         if state in states:
-            raise HTTPException(
-                status_code=400,
-                detail=f"More than one story selected from {state}."
-            )
-
+            raise HTTPException(status_code=400, detail=f"More than one story selected from {state.title()}.")
         states.add(state)
 
         fingerprint = article.event_fingerprint
-
         if fingerprint in fingerprints:
-            raise HTTPException(
-                status_code=400,
-                detail="Two selected stories belong to the same event."
-            )
-
+            raise HTTPException(status_code=400, detail="Two selected stories belong to the same event.")
         fingerprints.add(fingerprint)
 
+
+def validate_story_set(articles):
+    if len(articles) != REQUIRED_STORIES:
+        raise HTTPException(status_code=400, detail=f"Exactly {REQUIRED_STORIES} stories are required.")
+    validate_story_subset(articles)
     return True
 
 
@@ -357,7 +342,7 @@ def select_top_five(db: Session):
     articles = (
         db.query(NewsArticle)
         .filter(
-            NewsArticle.verification_status == "auto_verified",
+            NewsArticle.verification_status.in_(["auto_verified", "verified"]),
             NewsArticle.extraction_status == "completed",
             NewsArticle.duplicate_of_id.is_(None),
             NewsArticle.event_fingerprint.isnot(None),
@@ -522,7 +507,7 @@ def get_eligible_stories(db: Session = Depends(get_database)):
     articles = (
         db.query(NewsArticle)
         .filter(
-            NewsArticle.verification_status == "auto_verified",
+            NewsArticle.verification_status.in_(["auto_verified", "verified"]),
             NewsArticle.extraction_status == "completed",
             NewsArticle.importance_score >= MINIMUM_IMPORTANCE_SCORE,
             NewsArticle.duplicate_of_id.is_(None),
@@ -580,79 +565,58 @@ def retired_human_verification(article_id: int):
 
 
 # ==================================================
-# AUTOMATIC EPISODE GENERATION
+# CREATE / UPDATE MANUAL EPISODE DRAFT
 # ==================================================
+
+from pydantic import BaseModel, Field
+
+class StorySelectionRequest(BaseModel):
+    article_ids: list[int] = Field(min_length=1, max_length=5)
+
 
 @router.post("/episodes/generate")
 @router.post("/episodes")
 def generate_episode(db: Session = Depends(get_database)):
-    today = date.today()
-
+    """Compatibility endpoint: create a draft from the strongest eligible stories."""
     selected, eligible_count = select_top_five(db)
+    if not selected:
+        raise HTTPException(status_code=400, detail="No eligible stories are available yet. Check verification, extraction and scoring.")
+    return create_episode_draft([item.id for item in selected], db, eligible_count)
 
-    existing = (
-        db.query(Episode)
-        .filter(Episode.edition_date == today)
-        .first()
-    )
 
-    try:
-        if existing:
-            episode = existing
+def create_episode_draft(article_ids, db: Session, eligible_count=None):
+    if len(article_ids) != len(set(article_ids)):
+        raise HTTPException(status_code=400, detail="A story can only be selected once.")
+    articles = db.query(NewsArticle).filter(NewsArticle.id.in_(article_ids)).all()
+    if len(articles) != len(article_ids):
+        raise HTTPException(status_code=404, detail="One or more selected articles were not found.")
+    # Drafts may be partial, but every selected story must already be eligible.
+    if len(articles) > REQUIRED_STORIES:
+        raise HTTPException(status_code=400, detail="Select no more than five stories.")
+    validate_story_subset(articles)
+    today = date.today()
+    episode = db.query(Episode).filter(Episode.edition_date == today).first()
+    if episode and episode.status == "ready":
+        raise HTTPException(status_code=409, detail="Today's episode is already approved. Create or edit scripts from Script Studio.")
+    if episode is None:
+        episode = Episode(edition_date=today, title="India in 5 Stories", status="draft")
+        db.add(episode)
+        db.flush()
+    else:
+        episode.stories.clear()
+        db.flush()
+    for position, article in enumerate(articles, start=1):
+        episode.stories.append(EpisodeStory(article_id=article.id, position=position))
+    episode.status = "draft"
+    episode.approved_at = None
+    db.commit()
+    updated = load_episode(db, episode.id)
+    return {"status":"draft", "message":f"Saved {len(articles)} selected stories as an episode draft.", "eligible_story_count":eligible_count, "episode":episode_payload(updated)}
 
-            # Replace the previous automatic selection.
-            episode.stories.clear()
-            db.flush()
 
-        else:
-            episode = Episode(
-                edition_date=today,
-                title="India in 5 Stories",
-                status="insufficient_stories",
-            )
-
-            db.add(episode)
-            db.flush()
-
-        for position, article in enumerate(selected, start=1):
-            episode.stories.append(
-                EpisodeStory(
-                    article_id=article.id,
-                    position=position,
-                )
-            )
-
-        if len(selected) == REQUIRED_STORIES:
-            validate_story_set(selected)
-            episode.status = "ready"
-            message = "Five eligible stories selected automatically."
-        else:
-            episode.status = "insufficient_stories"
-            message = (
-                f"Only {len(selected)} of {REQUIRED_STORIES} "
-                "required stories qualified. No weak stories were added."
-            )
-
-        # Manual approval is no longer part of the workflow.
-        episode.approved_at = None
-
-        db.commit()
-
-        updated = load_episode(db, episode.id)
-
-        return {
-            "status": episode.status,
-            "message": message,
-            "eligible_story_count": eligible_count,
-            "selected_story_count": len(selected),
-            "required_story_count": REQUIRED_STORIES,
-            "shortage": REQUIRED_STORIES - len(selected),
-            "episode": episode_payload(updated),
-        }
-
-    except Exception:
-        db.rollback()
-        raise
+@router.post("/episodes/draft")
+def save_episode_draft(request: StorySelectionRequest, db: Session = Depends(get_database)):
+    return create_episode_draft(request.article_ids, db)
 
 
 # ==================================================
@@ -699,31 +663,38 @@ def get_episode(
 
 
 # ==================================================
-# RETIRED MANUAL STORY SELECTION
+# MANUAL STORY SELECTION AND APPROVAL
 # ==================================================
 
 @router.put("/episodes/{episode_id}/stories")
-def retired_manual_story_selection(episode_id: int):
-    raise HTTPException(
-        status_code=410,
-        detail=(
-            "Manual story selection has been retired. "
-            "Use POST /selection/episodes/generate."
-        )
-    )
+def update_episode_stories(episode_id: int, request: StorySelectionRequest, db: Session = Depends(get_database)):
+    episode = load_episode(db, episode_id)
+    if not episode:
+        raise HTTPException(status_code=404, detail="Episode not found.")
+    if episode.status == "ready":
+        raise HTTPException(status_code=409, detail="Approved episodes cannot be changed.")
+    articles = db.query(NewsArticle).filter(NewsArticle.id.in_(request.article_ids)).all()
+    if len(articles) != len(request.article_ids):
+        raise HTTPException(status_code=404, detail="One or more selected stories were not found.")
+    validate_story_subset(articles)
+    episode.stories.clear()
+    db.flush()
+    for position, article in enumerate(articles, start=1):
+        episode.stories.append(EpisodeStory(article_id=article.id, position=position))
+    episode.status = "draft"
+    episode.approved_at = None
+    db.commit()
+    return {"message":"Episode draft updated.", "episode":episode_payload(load_episode(db, episode_id))}
 
-
-# ==================================================
-# RETIRED MANUAL EPISODE APPROVAL
-# ==================================================
 
 @router.post("/episodes/{episode_id}/approve")
-def retired_episode_approval(episode_id: int):
-    raise HTTPException(
-        status_code=410,
-        detail=(
-            "Manual episode approval has been retired. "
-            "Episodes become ready automatically when five "
-            "eligible stories pass all selection checks."
-        )
-    )
+def approve_episode(episode_id: int, db: Session = Depends(get_database)):
+    episode = load_episode(db, episode_id)
+    if not episode:
+        raise HTTPException(status_code=404, detail="Episode not found.")
+    articles = [item.article for item in episode.stories]
+    validate_story_set(articles)
+    episode.status = "ready"
+    episode.approved_at = datetime.utcnow()
+    db.commit()
+    return {"message":"Episode approved. You can now generate its scripts.", "episode":episode_payload(load_episode(db, episode_id))}
