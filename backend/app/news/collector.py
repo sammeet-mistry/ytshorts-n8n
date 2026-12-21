@@ -16,10 +16,10 @@ RSS_FEEDS = {
         "https://feeds.feedburner.com/ndtvnews-india-news"
     ),
     "News18 India": (
-        "https://www.news18.com/rss/india.xml"
+        "https://www.news18.com/commonfeeds/v1/eng/rss/india.xml"
     ),
     "Firstpost India": (
-        "https://www.firstpost.com/rss/india.xml"
+        "https://www.firstpost.com/commonfeeds/v1/mfp/rss/india.xml"
     ),
     "ABP Live India": (
         "https://news.abplive.com/news/india/feed"
