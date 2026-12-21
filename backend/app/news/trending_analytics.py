@@ -222,4 +222,3 @@ def get_article_analytics(article_id: int, db: Session = Depends(get_database)):
         },
         "methodology": "GDELT measures matching news coverage, Reddit measures matching public posts and discussion, and YouTube measures views on matching videos. These are separate signals and are not combined into a fake article-view count.",
     }
-}
