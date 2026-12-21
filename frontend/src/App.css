@@ -1243,3 +1243,262 @@ summary {
     gap: 8px;
   }
 }
+
+/* SCRIPT STUDIO */
+
+.script-studio {
+  display: grid;
+  gap: 17px;
+}
+
+.script-control-panel,
+.script-list-panel,
+.script-editor-panel {
+  padding: 20px;
+}
+
+.script-control-heading,
+.script-list-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.script-control-heading {
+  color: #607b43;
+  margin-bottom: 17px;
+}
+
+.script-control-heading div,
+.script-list-heading div {
+  display: grid;
+  gap: 5px;
+}
+
+.script-control-heading strong,
+.script-list-heading strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.script-control-heading span,
+.script-list-heading span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.script-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+.script-control-row label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  flex: 1;
+  min-width: 160px;
+}
+
+.script-control-row input,
+.script-field input,
+.script-field textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 11px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+
+.script-field textarea {
+  resize: vertical;
+  line-height: 1.7;
+}
+
+.script-field input:focus,
+.script-field textarea:focus,
+.script-control-row input:focus {
+  border-color: #9bb875;
+}
+
+.script-workspace {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.75fr) minmax(0, 2fr);
+  gap: 15px;
+  align-items: start;
+}
+
+.script-list-panel,
+.script-editor-panel {
+  min-width: 0;
+}
+
+.script-list-heading {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.script-count {
+  background: #f0f5e8;
+  color: #58743a !important;
+  border-radius: 7px;
+  padding: 7px 9px;
+  font-weight: 700;
+}
+
+.script-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.script-list-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 12px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.script-list-item:hover,
+.script-list-active {
+  background: #f4f7ed;
+  border-color: #e6ebda;
+}
+
+.script-list-number {
+  color: #83956a;
+  font: 700 12px Manrope;
+}
+
+.script-list-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.script-list-copy strong {
+  color: #354331;
+  font-size: 10px;
+  line-height: 1.5;
+  overflow: hidden;
+  display: -webkit-box;
+  line-clamp: 2;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.script-list-copy small {
+  color: #92988e;
+  font-size: 9px;
+  text-transform: capitalize;
+}
+
+.script-editor-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.script-editor-heading h3 {
+  font: 700 19px Manrope;
+  margin: 5px 0;
+}
+
+.script-editor-heading span {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.script-field {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 15px;
+}
+
+.script-field label {
+  color: #697363;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.script-duration {
+  display: flex;
+  justify-content: space-between;
+  padding: 13px;
+  margin: 16px 0 25px;
+  border-radius: 8px;
+  background: #f4f7ed;
+  color: #65784a;
+  font-size: 11px;
+}
+
+.script-duration span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.script-scene {
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  margin-bottom: 11px;
+}
+
+.script-scene-heading {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 13px;
+  color: #526b39;
+  font-size: 11px;
+}
+
+.script-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 9px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 900px) {
+  .script-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .script-control-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .script-control-row label,
+  .script-control-row button {
+    width: 100%;
+  }
+
+  .script-editor-actions {
+    flex-direction: column;
+  }
+
+  .script-editor-actions button {
+    width: 100%;
+  }
+}

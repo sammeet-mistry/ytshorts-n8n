@@ -1,4 +1,4 @@
-
+import ScriptStudio from "./components/ScriptStudio";
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, BarChart3,
@@ -482,9 +482,7 @@ export default function App() {
             </>
           )}
 
-          {activeTab === "studio" && (
-            <ComingSoon icon={Video} title="Video studio" description="The production workspace will bring together storyboards, map animations, narration, subtitles and video rendering." />
-          )}
+          {activeTab === "studio" && <ScriptStudio />}
 
           {activeTab === "settings" && (
             <div className="settings-page">

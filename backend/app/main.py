@@ -1,4 +1,3 @@
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -12,14 +11,22 @@ from app.news.models import (
     EpisodeStory,
 )
 
+from app.news.script_models import (
+    EpisodeScript,
+    EpisodeScriptVersion,
+)
+
 # Import application routers.
 from app.ai.routes import router as ai_router
 from app.news.routes import router as news_router
 from app.news.verification_routes import (
-    router as verification_router
+    router as verification_router,
 )
 from app.news.selection_routes import (
-    router as selection_router
+    router as selection_router,
+)
+from app.news.script_routes import (
+    router as script_router,
 )
 
 
@@ -30,7 +37,7 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(
     title=settings.APP_NAME,
     description="Indian news discovery and video production backend",
-    version="0.6.0"
+    version="0.7.0",
 )
 
 
@@ -54,6 +61,7 @@ app.include_router(ai_router)
 app.include_router(news_router)
 app.include_router(verification_router)
 app.include_router(selection_router)
+app.include_router(script_router)
 
 
 @app.get("/")
@@ -62,7 +70,7 @@ def home():
         "application": settings.APP_NAME,
         "message": "Welcome to India in 5 Stories",
         "status": "running",
-        "version": "0.6.0"
+        "version": "0.7.0",
     }
 
 
@@ -75,5 +83,6 @@ def health():
         "news_engine": "registered",
         "extraction_engine": "registered",
         "verification_engine": "registered",
-        "editorial_selection_engine": "registered"
+        "editorial_selection_engine": "registered",
+        "script_engine": "registered",
     }
