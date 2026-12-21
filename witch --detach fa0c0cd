@@ -1,0 +1,20 @@
+[33me276c4a[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mfeature/automated-story-selection[m[33m, [m[1;31morigin/feature/automated-story-selection[m[33m)[m asdv
+[33m21cd8cc[m Merge branch 'feature/automated-story-selection' of https://github.com/sammeet-mistry/ytshorts-n8n into feature/automated-story-selection
+[33m0d5d757[m Merge branch 'feature/automated-story-selection' of https://github.com/sammeet-mistry/ytshorts-n8n into feature/automated-story-selection
+[33meb47dc0[m Add read-only diagnostics for story selection eligibility
+[33m88710eb[m asd
+[33m04c09bd[m Merge branch 'feature/automated-story-selection' of https://github.com/sammeet-mistry/ytshorts-n8n into feature/automated-story-selection
+[33mac2ac54[m Display correct remaining AI scoring progress
+[33m096f310[m Fix malformed news analysis ordering syntax
+[33mfa0c0cd[m scriptgeneration
+[33m18c68f5[m Enforce structured JSON schema for Qwen news scoring
+[33m8b57f75[m Analyze newest collected news before older candidates
+[33mbe5ead9[m Prioritize Indian news published in the last two hours
+[33m900efb8[m final-1812
+[33mfb86b00[m asd
+[33maa811c7[m pythonenv
+[33m937a726[m q
+[33m06c3cae[m scoring-fix
+[33mcba578d[m s
+[33md987c3f[m Merge branch 'feature/automated-story-selection' of https://github.com/sammeet-mistry/ytshorts-n8n into feature/automated-story-selection
+[33m011a433[m Style newsroom time filters and cleanup controls

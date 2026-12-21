@@ -7,7 +7,7 @@ from app.config import settings
 
 
 # =====================================================
-# EDITORIAL SCORING RUBRIC — TOTAL 100
+# EDITORIAL SCORING RUBRIC â€” TOTAL 100
 # =====================================================
 
 SCORE_LIMITS = {
@@ -20,21 +20,21 @@ SCORE_LIMITS = {
 
 
 SCORING_GUIDELINES = """
-PUBLIC IMPACT — 0 TO 25
+PUBLIC IMPACT â€” 0 TO 25
 0-5: Very limited impact on a few individuals.
 6-10: Localised impact on a small community.
 11-15: Meaningful impact on a city, district or sizeable group.
 16-20: Major impact on a state or large population.
 21-25: Widespread national impact or serious consequences.
 
-NATIONAL/STATE SIGNIFICANCE — 0 TO 20
+NATIONAL/STATE SIGNIFICANCE â€” 0 TO 20
 0-4: Routine or minor development.
 5-8: Moderately relevant local development.
 9-12: Important development for a district or city.
 13-16: Major state-level development.
 17-20: Major national development or historically significant event.
 
-RECENCY — 0 TO 20
+RECENCY â€” 0 TO 20
 Use the supplied publication and update timestamps.
 20: Published or meaningfully updated within the last 6 hours.
 16-19: Within 6-12 hours.
@@ -47,7 +47,7 @@ Do not confuse the original event date with the publication date.
 Do not award a high recency score simply because an old event
 has been republished without a meaningful update.
 
-SOURCE RELIABILITY — 0 TO 20
+SOURCE RELIABILITY â€” 0 TO 20
 17-20: Established publication or official source.
 13-16: Recognised regional or digital news organisation.
 9-12: Source with limited information or uncertain reputation.
@@ -56,7 +56,7 @@ SOURCE RELIABILITY — 0 TO 20
 
 Do not claim independent corroboration unless it is supplied.
 
-AUDIENCE INTEREST — 0 TO 15
+AUDIENCE INTEREST â€” 0 TO 15
 0-3: Little general audience interest.
 4-6: Limited interest within a small locality or specialist group.
 7-9: Relevant to a broad regional audience.
@@ -184,41 +184,25 @@ SCORING CRITERIA:
 IMPORTANT SCORING RULES:
 
 1. Score the actual development, not just the headline wording.
-
 2. A dramatic headline does not automatically make a story important.
-
 3. Do not give every article a high score.
-
 4. Routine announcements, minor incidents and ordinary updates
    should receive appropriately low scores.
-
 5. Nationally important developments should generally outrank
    routine local developments.
-
 6. Serious state-level developments can still receive high scores.
-
 7. Do not confuse publication date with event date.
-
 8. Use the supplied timestamps to assess recency.
-
 9. If the event date is unclear, do not invent one.
-
 10. Evaluate source reliability separately from public impact.
-
 11. Do not assume multiple publications have independently
     corroborated an event unless that information is supplied.
-
 12. Do not invent facts, statistics, locations or sources.
-
 13. If information is insufficient, score conservatively and
     explain the uncertainty.
-
 14. Preserve the exact input order.
-
 15. Return one result for every input article.
-
 16. All component scores must be integers.
-
 17. importance_score must be the sum of the five components.
     Do not calculate or return a different total.
 
@@ -272,12 +256,19 @@ def call_scoring_model(articles):
 
     except Exception as error:
         raise RuntimeError(
-            f"Ollama scoring request failed: {error}"
+            f"Ollama scoring request failed: "
+            f"{type(error).__name__}: {error}"
         ) from error
 
-    content = (
-        getattr(response.message, "content", "") or ""
-    )
+    try:
+        message = getattr(response, "message", None)
+        content = getattr(message, "content", "") or ""
+
+    except Exception as error:
+        raise RuntimeError(
+            f"Could not read Ollama response: "
+            f"{type(error).__name__}: {error}"
+        ) from error
 
     if not content.strip():
 
@@ -318,12 +309,17 @@ def call_scoring_model(articles):
 def score_single_article(article, index):
     """Score one article independently if batch scoring fails."""
 
-    print(f"Retrying article {index + 1} individually...")
+    print(
+        f"Retrying article {index + 1} individually...",
+        flush=True
+    )
 
     results = call_scoring_model([article])
 
     if len(results) != 1:
-        raise ValueError("Individual scoring returned an invalid count.")
+        raise ValueError(
+            "Individual scoring returned an invalid count."
+        )
 
     return validate_score(results[0], index)
 
@@ -346,7 +342,8 @@ def score_articles_batch(articles):
     article_count = len(articles)
 
     print(
-        f"\\nStarting Qwen scoring for {article_count} articles..."
+        f"\nStarting Qwen scoring for {article_count} articles...",
+        flush=True
     )
 
     validated_results = []
@@ -362,17 +359,21 @@ def score_articles_batch(articles):
 
             print(
                 f"Article {index + 1}: "
-                f"{scores['importance_score']}/100"
+                f"{scores['importance_score']}/100",
+                flush=True
             )
 
     except Exception as batch_error:
 
         print(
-            f"Batch scoring failed: {batch_error}"
+            f"Batch scoring failed: "
+            f"{type(batch_error).__name__}: {batch_error}",
+            flush=True
         )
 
         print(
-            "Switching to individual article scoring..."
+            "Switching to individual article scoring...",
+            flush=True
         )
 
         validated_results = []
@@ -389,23 +390,26 @@ def score_articles_batch(articles):
 
                 print(
                     f"Article {index + 1}: "
-                    f"{scores['importance_score']}/100"
+                    f"{scores['importance_score']}/100",
+                    flush=True
                 )
 
             except Exception as error:
 
                 print(
-                    f"Article {index + 1} failed: {error}"
+                    f"Article {index + 1} failed: "
+                    f"{type(error).__name__}: {error}",
+                    flush=True
                 )
 
-                # Do not invent a score for failed articles.
                 raise RuntimeError(
-                    f"Scoring failed for article {index + 1}. "
-                    "The batch cannot be considered complete."
+                    f"Scoring failed for article {index + 1}: "
+                    f"{type(error).__name__}: {error}"
                 ) from error
 
     print(
-        f"Successfully scored {len(validated_results)} articles."
+        f"Successfully scored {len(validated_results)} articles.",
+        flush=True
     )
 
     return validated_results
