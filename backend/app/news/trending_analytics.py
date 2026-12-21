@@ -1,4 +1,3 @@
-import os
 import re
 import time
 from datetime import datetime, timezone
@@ -11,6 +10,7 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_database
 from app.news.models import NewsArticle
 
@@ -219,7 +219,7 @@ def _google_trends_signal(title: str):
 
 
 def _youtube_views(title: str):
-    key = os.getenv("YOUTUBE_API_KEY")
+    key = settings.YOUTUBE_API_KEY.strip()
     if not key:
         return {"status": "not_configured", "source": "YouTube", "reason": "Add YOUTUBE_API_KEY to backend/.env to enable YouTube search metrics."}
     try:
