@@ -146,8 +146,9 @@ def freshness_check(
     if timestamp < cutoff:
         return False, "Publication/update is outside the 24-hour window"
 
+    # Event date is optional; use publication/update timestamps for freshness.
     if article.event_date is None:
-        return False, "Event date missing"
+        return True, "Recent publication/update; event date not established"
 
     if article.event_date > now.date():
         return False, "Event date is in the future"
@@ -226,12 +227,6 @@ def eligibility_reasons(
     if article.extraction_status != "completed":
         reasons.append("Event extraction incomplete")
 
-    if article.event_date is None:
-        reasons.append("Event date missing")
-
-    if not article.event_date_evidence:
-        reasons.append("Event date evidence missing")
-
     if article.extraction_confidence is None:
         reasons.append("Extraction confidence missing")
     elif article.extraction_confidence < 0.75:
@@ -241,9 +236,6 @@ def eligibility_reasons(
         reasons.append("Importance score missing")
     elif article.importance_score < MINIMUM_IMPORTANCE_SCORE:
         reasons.append("Importance score below minimum")
-
-    if not normalize_state(article.state):
-        reasons.append("Valid Indian state not identified")
 
     if article.duplicate_of_id is not None:
         reasons.append("Article is marked as a duplicate")
@@ -275,13 +267,12 @@ def candidate_payload(
 
 
 def validate_story_subset(articles):
-    """Validate a human-curated episode without silently blocking editorial overrides.
+    """Validate a human-curated episode.
 
-    AI eligibility remains visible to editors, but manual approval is the final
-    editorial decision. We still enforce the structural requirements needed for
-    a usable five-state episode.
+    State and event date are categorisation/context metadata, not hard
+    selection requirements. Extraction must be complete. When available,
+    event fingerprints prevent selecting duplicate coverage of one event.
     """
-    states = set()
     fingerprints = set()
     article_ids = set()
 
@@ -292,22 +283,16 @@ def validate_story_subset(articles):
 
         if article.extraction_status != "completed":
             raise HTTPException(status_code=400, detail=f"'{article.title}' has not completed event extraction.")
-        if not article.event_date:
-            raise HTTPException(status_code=400, detail=f"'{article.title}' is missing its event date. Run extraction again.")
         if not article.event_fingerprint:
             raise HTTPException(status_code=400, detail=f"'{article.title}' is missing its event identity. Run verification again.")
 
-        state = normalize_state(article.state)
-        if not state:
-            raise HTTPException(status_code=400, detail=f"'{article.title}' needs a valid Indian state before it can be selected.")
-        if state in states:
-            raise HTTPException(status_code=400, detail=f"More than one story selected from {state.title()}.")
-        states.add(state)
-
+        # State is categorisation metadata, not a selection restriction.
+        # Keep duplicate-event protection when a fingerprint is available.
         fingerprint = article.event_fingerprint
-        if fingerprint in fingerprints:
-            raise HTTPException(status_code=400, detail="Two selected stories belong to the same event.")
-        fingerprints.add(fingerprint)
+        if fingerprint:
+            if fingerprint in fingerprints:
+                raise HTTPException(status_code=400, detail="Two selected stories belong to the same event.")
+            fingerprints.add(fingerprint)
 
 
 def validate_story_set(articles):
@@ -352,7 +337,6 @@ def select_top_five(db: Session):
             NewsArticle.extraction_status == "completed",
             NewsArticle.duplicate_of_id.is_(None),
             NewsArticle.event_fingerprint.isnot(None),
-            NewsArticle.event_date.isnot(None),
             NewsArticle.importance_score >= MINIMUM_IMPORTANCE_SCORE,
         )
         .all()
@@ -370,26 +354,18 @@ def select_top_five(db: Session):
     )
 
     selected = []
-    selected_states = set()
     selected_events = set()
 
     for article in eligible:
 
-        state = normalize_state(article.state)
         fingerprint = article.event_fingerprint
 
-        if not state:
-            continue
-
-        if state in selected_states:
-            continue
-
-        if fingerprint in selected_events:
+        if fingerprint and fingerprint in selected_events:
             continue
 
         selected.append(article)
-        selected_states.add(state)
-        selected_events.add(fingerprint)
+        if fingerprint:
+            selected_events.add(fingerprint)
 
         if len(selected) == REQUIRED_STORIES:
             break
