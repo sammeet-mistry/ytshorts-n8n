@@ -286,13 +286,14 @@ def validate_story_subset(articles):
         if not article.event_fingerprint:
             raise HTTPException(status_code=400, detail=f"'{article.title}' is missing its event identity. Run verification again.")
 
-        # State is categorisation metadata, not a selection restriction.
-        # Keep duplicate-event protection when a fingerprint is available.
+        # State and event date are categorisation/context metadata.
+        # Verification must have run so we can reliably detect duplicate events.
         fingerprint = article.event_fingerprint
-        if fingerprint:
-            if fingerprint in fingerprints:
-                raise HTTPException(status_code=400, detail="Two selected stories belong to the same event.")
-            fingerprints.add(fingerprint)
+        if not fingerprint:
+            raise HTTPException(status_code=400, detail=f"'{article.title}' needs event verification before selection.")
+        if fingerprint in fingerprints:
+            raise HTTPException(status_code=400, detail="Two selected stories belong to the same event.")
+        fingerprints.add(fingerprint)
 
 
 def validate_story_set(articles):
