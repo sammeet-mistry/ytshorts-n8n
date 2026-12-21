@@ -38,6 +38,8 @@ function Status({ value }) {
   const status = String(value || "pending").toLowerCase();
   const styles = {
     completed: "success",
+    approved: "success",
+    edited: "running",
     verified: "success",
     running: "running",
     failed: "danger",
