@@ -1757,3 +1757,28 @@ textarea:focus-visible, select:focus-visible {
 .scroll-to-top:hover { background: #f3f7f1; border-color: #9eb49a; box-shadow: 0 7px 22px rgba(25, 40, 28, .18); transform: translateY(-2px); }
 .scroll-to-top:focus-visible { outline: 3px solid #b8cfb7; outline-offset: 3px; }
 @media (max-width: 720px) { .scroll-to-top { right: 16px; bottom: 16px; min-height: 42px; padding: 0 13px; } }
+
+
+/* Refined single-line Publicnewsbrief.com wordmark */
+.brand {
+  align-items: center;
+  gap: 10px;
+}
+.brand-name {
+  display: block;
+  white-space: nowrap;
+  overflow: visible;
+  font-family: Manrope, sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -.35px;
+  color: #ffffff;
+}
+.brand-caption {
+  white-space: nowrap;
+  font-size: 7px;
+  letter-spacing: 1.05px;
+  line-height: 1.35;
+  color: #a3aa9f;
+}
