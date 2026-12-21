@@ -11,7 +11,8 @@ import {
   getArticles, getCandidates, getEventGroups, getNewsStats,
   getScoringProgress, getExtractionProgress, getTopNews,
   collectNews, startScoring, startExtraction, analyzeEvents,
-  stopExtraction
+  stopExtraction, getEpisodes, generateEpisode, generateEpisodeScripts,
+  getEpisodeScripts, updateScript, approveScript
 } from "./services/api";
 import "./App.css";
 
@@ -117,6 +118,10 @@ export default function App() {
   const [candidates, setCandidates] = useState([]);
   const [scoring, setScoring] = useState(null);
   const [extraction, setExtraction] = useState(null);
+  const [episodes, setEpisodes] = useState([]);
+  const [scripts, setScripts] = useState([]);
+  const [scriptDrafts, setScriptDrafts] = useState({});
+  const [activeScriptId, setActiveScriptId] = useState(null);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState("");
   const [loading, setLoading] = useState(true);
@@ -133,17 +138,19 @@ export default function App() {
       getCandidates(),
       getScoringProgress(),
       getExtractionProgress(),
+      getEpisodes(),
     ]);
 
     const setters = [
       setStats, setArticles, setTopNews, setGroups,
-      setCandidates, setScoring, setExtraction
+      setCandidates, setScoring, setExtraction, setEpisodes
     ];
 
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
         const value = result.value;
         if (index === 3) setters[index](value.groups || []);
+        else if (index === 4) setters[index](value.candidates || []);
         else setters[index](value);
       }
     });
@@ -189,6 +196,18 @@ export default function App() {
   });
 
   const pageTitle = navigation.find((item) => item.id === activeTab)?.label || "Overview";
+  const currentEpisode = episodes[0] || null;
+
+  useEffect(() => {
+    if (activeTab !== "studio" || !currentEpisode?.id) return;
+    getEpisodeScripts(currentEpisode.id)
+      .then((result) => {
+        const nextScripts = result.scripts || [];
+        setScripts(nextScripts);
+        setScriptDrafts(Object.fromEntries(nextScripts.map((item) => [item.id, item.content])));
+      })
+      .catch((err) => setError(err.message || "Unable to load scripts."));
+  }, [activeTab, currentEpisode?.id]);
 
   return (
     <div className="app-shell">
@@ -424,14 +443,78 @@ export default function App() {
 
           {activeTab === "selection" && (
             <>
-              <div className="welcome-row"><div><div className="eyebrow">EDITORIAL PRIORITISATION</div><h2>Story selection</h2><p>Review the highest-scoring articles before selecting the five-state edition.</p></div></div>
-              <div className="notice-panel"><AlertCircle size={19} /><span>These are AI-ranked suggestions, not approved stories. The five-distinct-state rule and human editorial approval still need to be applied.</span></div>
+              <div className="welcome-row">
+                <div><div className="eyebrow">EDITORIAL PRIORITISATION</div><h2>Story selection</h2><p>Automatically choose the five strongest eligible stories, one per state.</p></div>
+                <button className="button button-primary" disabled={!!busy} onClick={() => runAction("episode", generateEpisode, "Episode selection completed.")}>
+                  {busy === "episode" ? <LoaderCircle className="spin" size={17} /> : <Sparkles size={16} />} Generate today's edition
+                </button>
+              </div>
+              {currentEpisode && (
+                <div className="panel episode-panel">
+                  <div className="episode-heading">
+                    <div><div className="eyebrow">DAILY EDITION · {currentEpisode.edition_date}</div><h3>{currentEpisode.title}</h3></div>
+                    <Status value={currentEpisode.status} />
+                  </div>
+                  <p>{currentEpisode.selected_count ?? currentEpisode.stories?.length ?? 0} of 5 stories selected · {currentEpisode.shortage ?? 0} remaining</p>
+                  {(currentEpisode.stories || []).map((item) => (
+                    <div className="episode-story" key={item.article.id}>
+                      <span className="rank-number">{String(item.position).padStart(2, "0")}</span>
+                      <div className="top-news-copy"><strong>{item.article.title}</strong><span>{[item.article.state, item.article.city, item.article.category].filter(Boolean).join(" · ")} · {item.article.importance_score}/100</span></div>
+                      <a href={item.article.url} target="_blank" rel="noreferrer">Source ↗</a>
+                    </div>
+                  ))}
+                  {currentEpisode.status === "ready" && (
+                    <button className="button button-primary" disabled={!!busy} onClick={() => runAction("scripts", () => generateEpisodeScripts(currentEpisode.id), "Five scripts generated and saved.")}>
+                      {busy === "scripts" ? <LoaderCircle className="spin" size={16} /> : <Play size={15} />} Generate five 120-second scripts
+                    </button>
+                  )}
+                  {currentEpisode.status === "insufficient_stories" && <div className="notice-panel"><AlertCircle size={18} /><span>Not enough stories passed all freshness, evidence, verification, confidence and five-distinct-state checks. No weak stories have been added.</span></div>}
+                </div>
+              )}
+              <div className="section-heading section-heading-spaced"><div><h2>Top-scoring articles</h2><p>Ranked by editorial importance. Eligibility is checked separately.</p></div></div>
               <TopNewsList articles={topNews} />
             </>
           )}
 
           {activeTab === "studio" && (
-            <ComingSoon icon={Video} title="Video studio" description="The production workspace will bring together storyboards, map animations, narration, subtitles and video rendering." />
+            <div className="studio-page">
+              <div className="welcome-row"><div><div className="eyebrow">SCRIPT PRODUCTION</div><h2>Video studio</h2><p>Review, edit and approve your five episode scripts.</p></div></div>
+              {!currentEpisode ? <div className="panel"><EmptyState message="Generate an edition in Story selection first." /></div> :
+                scripts.length === 0 ? <div className="panel"><EmptyState message="No scripts saved yet. Generate scripts from the ready edition in Story selection." /></div> :
+                <div className="studio-layout">
+                  <div className="script-list panel">
+                    {scripts.map((script) => (
+                      <button key={script.id} className={activeScriptId === script.id ? "script-list-item selected" : "script-list-item"} onClick={() => setActiveScriptId(script.id)}>
+                        <span>STORY {script.position}</span><strong>{script.article_title}</strong><small>{script.word_count} words · {script.status}</small>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="panel script-editor">
+                    {(() => {
+                      const selected = scripts.find((item) => item.id === (activeScriptId || scripts[0]?.id));
+                      if (!selected) return <EmptyState message="Select a script." />;
+                      return <>
+                        <div className="episode-heading"><div><div className="eyebrow">STORY {selected.position} · {selected.state || "India"}</div><h3>{selected.article_title}</h3></div><Status value={selected.status} /></div>
+                        <div className="script-meta">{scriptDrafts[selected.id]?.trim().split(/\s+/).filter(Boolean).length || 0} words · Target approximately 240–270 words for 120 seconds</div>
+                        <textarea className="script-textarea" value={scriptDrafts[selected.id] ?? selected.content} onChange={(event) => setScriptDrafts((previous) => ({ ...previous, [selected.id]: event.target.value }))} />
+                        <div className="script-actions">
+                          <button className="button button-secondary" disabled={!!busy} onClick={() => runAction("save-script", async () => {
+                            const saved = await updateScript(selected.id, scriptDrafts[selected.id] ?? selected.content);
+                            setScripts((previous) => previous.map((item) => item.id === saved.id ? saved : item));
+                            return { message: "Script saved." };
+                          }, "Script saved.")}>Save changes</button>
+                          <button className="button button-primary" disabled={!!busy || selected.status === "approved"} onClick={() => runAction("approve-script", async () => {
+                            const approved = await approveScript(selected.id);
+                            setScripts((previous) => previous.map((item) => item.id === approved.id ? approved : item));
+                            return { message: "Script approved." };
+                          }, "Script approved.")}>Approve script</button>
+                        </div>
+                      </>;
+                    })()}
+                  </div>
+                </div>
+              }
+            </div>
           )}
 
           {activeTab === "settings" && (
