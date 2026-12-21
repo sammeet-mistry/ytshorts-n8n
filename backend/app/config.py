@@ -7,6 +7,7 @@ class Settings(BaseSettings):
 
     OLLAMA_URL: str = "http://127.0.0.1:11434"
     OLLAMA_MODEL: str = "qwen3:4b"
+    YOUTUBE_API_KEY: str = ""
 
     MAX_STORIES: int = 5
     VIDEO_WIDTH: int = 1080
