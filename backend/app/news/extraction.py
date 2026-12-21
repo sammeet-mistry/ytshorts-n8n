@@ -531,31 +531,31 @@ Return ONLY valid JSON:
 
 def call_extraction_model(article: dict) -> dict:
     """
-    Extract one article with a compact retry.
-
-    Qwen3 can occasionally enter a reasoning/repetition loop on longer
-    extraction prompts. The first attempt uses the full prompt; the retry
-    uses a short prompt and a smaller generation budget. Rule-based
-    extraction remains available to the caller if both attempts fail.
+    Make one compact, bounded Ollama request for this article.
+    Keep the prompt and output small to avoid Qwen repetition loops.
     """
-    title = str(article.get("title") or "")[:500]
-    summary = str(article.get("summary") or "")[:1800]
-    source = str(article.get("source") or "")[:120]
-    url = str(article.get("url") or "")[:500]
+    title = str(article.get("title") or "")[:400]
+    summary = str(article.get("summary") or "")[:1200]
+    source = str(article.get("source") or "")[:100]
+    url = str(article.get("url") or "")[:300]
 
-    compact_prompt = f"""
+    prompt = f"""
 /no_think
-Extract fields from this Indian news item. Do not explain or reason.
-Return one JSON object only, with exactly these keys:
-state, city, district, event_date, event_time, event_timezone,
-event_date_evidence, event_time_evidence, category,
-event_description, location_reason, extraction_confidence.
+Extract facts from this Indian news article.
+Return ONLY one JSON object. No explanation.
 
-Use an Indian state only (one of the 28 states). Use null when unknown.
-Do not guess dates, times, cities, or districts.
-Allowed categories: {", ".join(CATEGORIES)}
+Rules:
+- state must be one of India's 28 states, or null. Never use a Union Territory.
+- city and district only if stated or clearly supported; otherwise null.
+- event_date must be YYYY-MM-DD and only if the event date is explicit.
+- Do not use the publication date as the event date.
+- event_time only if explicitly reported; otherwise null.
+- event_timezone should be Asia/Kolkata only when an explicit Indian local time is given.
+- category must be exactly one of: {", ".join(CATEGORIES)}
+- Keep event_description and location_reason to one short sentence.
+- Never guess. Unknown values are null.
 
-Title: {title}
+Article title: {title}
 Source: {source}
 URL: {url}
 Summary: {summary}
@@ -577,175 +577,49 @@ JSON:
 }}
 """
 
-    attempts = [
-        (build_prompt(article), 4096, 768),
-        (compact_prompt, 2048, 384),
-    ]
-    last_error = None
-
-    for attempt_number, (prompt, context_size, output_size) in enumerate(attempts, start=1):
-        try:
-            response = client.chat(
-                model=settings.OLLAMA_MODEL,
-                think=False,
-                format="json",
-                options={
-                    "temperature": 0,
-                    "top_p": 0.8,
-                    "repeat_penalty": 1.2,
-                    "num_ctx": context_size,
-                    "num_predict": output_size,
-                },
-                messages=[{"role": "user", "content": prompt}],
-            )
-            return extract_json(response.message.content)
-        except Exception as error:
-            last_error = error
-            print(
-                f"Article extraction attempt {attempt_number}/2 failed "
-                f"for '{title[:100]}': {error}",
-                flush=True,
-            )
-
-    raise RuntimeError(
-        f"Extraction failed after 2 attempts: {last_error}"
+    response = client.chat(
+        model=settings.OLLAMA_MODEL,
+        think=False,
+        format="json",
+        options={
+            "temperature": 0,
+            "top_p": 0.7,
+            "top_k": 20,
+            "repeat_penalty": 1.25,
+            "num_ctx": 2048,
+            "num_predict": 256,
+        },
+        messages=[{"role": "user", "content": prompt}],
     )
+
+    return extract_json(response.message.content)
 
 
 # =====================================================
-# BATCH EXTRACTION
+# ARTICLE EXTRACTION
 # =====================================================
 
 def extract_article_batch(articles: list[dict]) -> list[dict]:
-
-    if not articles:
-        return []
-
-    raw_results = []
-
-    try:
-
-        batch_prompt = f"""
-/no_think
-
-Extract information from every supplied Indian news article.
-
-Return exactly one JSON object per article.
-
-Use these fields:
-state, city, district, event_date, event_time,
-event_timezone, event_date_evidence, event_time_evidence,
-category, event_description, location_reason,
-extraction_confidence.
-
-Event date and time are OPTIONAL.
-Never invent missing information.
-
-Use only India's 28 states.
-
-ARTICLES:
-
-{json.dumps(articles, ensure_ascii=False, default=str)}
-
-Return ONLY this JSON structure:
-
-{{
-    "results": [
-        {{
-            "state": null,
-            "city": null,
-            "district": null,
-            "event_date": null,
-            "event_time": null,
-            "event_timezone": null,
-            "event_date_evidence": null,
-            "event_time_evidence": null,
-            "category": null,
-            "event_description": "",
-            "location_reason": "",
-            "extraction_confidence": 0.0
-        }}
-    ]
-}}
-"""
-
-        response = client.chat(
-            model=settings.OLLAMA_MODEL,
-            think=False,
-            format="json",
-            options={
-                "temperature": 0,
-                "top_p": 0.8,
-                "repeat_penalty": 1.15,
-                "num_ctx": 4096,
-                "num_predict": 2048,
-            },
-            messages=[
-                {
-                    "role": "user",
-                    "content": batch_prompt,
-                }
-            ],
-        )
-
-        batch_data = extract_json(
-            response.message.content
-        )
-
-        results = batch_data.get("results", [])
-
-        if (
-            isinstance(results, list)
-            and len(results) == len(articles)
-        ):
-            raw_results = results
-
-    except Exception as error:
-
-        print(
-            f"Batch extraction failed: {error}"
-        )
-
-        raw_results = []
-
-    # Individual fallback.
-    if len(raw_results) != len(articles):
-
-        raw_results = []
-
-        for article in articles:
-
-            try:
-
-                raw_results.append(
-                    call_extraction_model(article)
-                )
-
-            except Exception as error:
-
-                print(
-                    "Extraction failed for "
-                    f"{article.get('title', 'unknown article')}: {error}"
-                )
-
-                raw_results.append({})
-
-    # Validate and return.
+    """
+    Extract articles independently. A failed article does not trigger
+    a second full-batch request or a second model attempt.
+    """
     final_results = []
 
-    for index, article in enumerate(articles):
+    for article in articles:
+        title = str(article.get("title") or "unknown article")
 
-        raw_result = (
-            raw_results[index]
-            if index < len(raw_results)
-            else {}
-        )
+        try:
+            raw_result = call_extraction_model(article)
+        except Exception as error:
+            print(
+                f"Extraction skipped for '{title[:120]}': {error}",
+                flush=True,
+            )
+            raw_result = {}
 
         final_results.append(
-            validate_extraction(
-                raw_result,
-                article,
-            )
+            validate_extraction(raw_result, article)
         )
 
     return final_results
