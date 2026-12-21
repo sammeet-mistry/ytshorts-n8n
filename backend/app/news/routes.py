@@ -10,7 +10,7 @@ from fastapi import (
     Query,
 )
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, func
 
 from app.database import get_database, SessionLocal
 from app.news.models import NewsArticle, EpisodeStory
@@ -216,7 +216,7 @@ def process_analysis_batch(db: Session, batch_size: int = 5):
     articles = (
         db.query(NewsArticle)
         .filter(analysis_filter())
-        .order_by(NewsArticle.collected_at.asc())
+        .order_by(\n            func.coalesce(\n                NewsArticle.latest_update_at,\n                NewsArticle.published_at,\n                NewsArticle.collected_at,\n            ).desc()\n        )
         .limit(batch_size)
         .all()
     )
