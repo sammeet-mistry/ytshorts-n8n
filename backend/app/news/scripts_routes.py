@@ -16,7 +16,7 @@ class ScriptUpdate(BaseModel):
 
 
 def count_words(text: str) -> int:
-    return len(re.findall(r"\\b[\\w’'-]+\\b", text or ""))
+    return len(re.findall(r"\b[\w’'-]+\b", text or ""))
 
 
 def serialize(record: EpisodeScript):
