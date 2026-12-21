@@ -32,7 +32,7 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(
     title=settings.APP_NAME,
     description="Indian news discovery and video production backend",
-    version="0.6.0"
+    version="0.7.0"
 )
 
 
@@ -65,7 +65,7 @@ def home():
         "application": settings.APP_NAME,
         "message": "Welcome to India in 5 Stories",
         "status": "running",
-        "version": "0.6.0"
+        "version": "0.7.0"
     }
 
 
@@ -78,5 +78,6 @@ def health():
         "news_engine": "registered",
         "extraction_engine": "registered",
         "verification_engine": "registered",
-        "editorial_selection_engine": "registered"
+        "editorial_selection_engine": "registered",
+        "script_engine": "registered"
     }
