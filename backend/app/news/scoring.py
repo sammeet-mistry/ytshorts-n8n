@@ -65,10 +65,24 @@ AUDIENCE INTEREST — 0 TO 15
 
 
 # =====================================================
+# LOW-MEMORY OLLAMA CONFIGURATION
+# =====================================================
+
+MODEL_OPTIONS = {
+    "temperature": 0,
+    "num_ctx": 2048,
+    "num_predict": 1024,
+    "num_batch": 128,
+    "num_gpu": 0,
+}
+
+
+# =====================================================
 # JSON EXTRACTION
 # =====================================================
 
 def extract_json(content: str) -> Any:
+
     if not content or not content.strip():
         raise ValueError("Qwen returned an empty response.")
 
@@ -85,6 +99,7 @@ def extract_json(content: str) -> Any:
 
     try:
         return json.loads(content)
+
     except json.JSONDecodeError:
         pass
 
@@ -92,10 +107,13 @@ def extract_json(content: str) -> Any:
     decoder = json.JSONDecoder()
 
     for index, character in enumerate(content):
+
         if character == "{":
+
             try:
                 result, _ = decoder.raw_decode(content[index:])
                 return result
+
             except json.JSONDecodeError:
                 continue
 
@@ -123,11 +141,13 @@ def normalise_results(data: Any) -> list:
         return data
 
     if not isinstance(data, dict):
+
         raise ValueError(
             f"Unexpected Qwen response type: {type(data).__name__}"
         )
 
     for key in ("results", "scores", "articles"):
+
         value = data.get(key)
 
         if isinstance(value, list):
@@ -151,7 +171,9 @@ def normalise_results(data: Any) -> list:
 # =====================================================
 
 def validate_score(result: dict, index: int) -> dict:
+
     if not isinstance(result, dict):
+
         raise ValueError(
             f"Invalid scoring result for article {index + 1}."
         )
@@ -159,14 +181,17 @@ def validate_score(result: dict, index: int) -> dict:
     scores = {}
 
     for field, maximum in SCORE_LIMITS.items():
+
         value = result.get(field)
 
         if isinstance(value, bool) or not isinstance(value, (int, float)):
+
             raise ValueError(
                 f"Missing or invalid '{field}' for article {index + 1}."
             )
 
         if not 0 <= value <= maximum:
+
             raise ValueError(
                 f"'{field}' outside allowed range for article {index + 1}."
             )
@@ -189,6 +214,7 @@ def validate_score(result: dict, index: int) -> dict:
 # =====================================================
 
 def build_scoring_prompt(articles: list) -> str:
+
     article_count = len(articles)
 
     return f"""
@@ -247,18 +273,31 @@ REQUIRED RESPONSE:
 # =====================================================
 
 def call_scoring_model(articles: list) -> list:
+
+    if not articles:
+        return []
+
     prompt = build_scoring_prompt(articles)
 
+    model_name = settings.OLLAMA_MODEL
+
+    print(
+        f"\nStarting Ollama scoring with model: {model_name}",
+        flush=True,
+    )
+
+    print(
+        "Inference mode: CPU",
+        flush=True,
+    )
+
     try:
+
         response = client.chat(
-            model=settings.OLLAMA_MODEL,
+            model=model_name,
             think=False,
             format="json",
-            options={
-                "temperature": 0,
-                "num_ctx": 4096,
-                "num_predict": 2048,
-            },
+            options=MODEL_OPTIONS,
             messages=[
                 {
                     "role": "user",
@@ -268,69 +307,101 @@ def call_scoring_model(articles: list) -> list:
         )
 
     except Exception as error:
+
         raise RuntimeError(
-            f"Ollama request failed: {type(error).__name__}: {error}"
+            f"Ollama request failed: "
+            f"{type(error).__name__}: {error}"
         ) from error
 
     message = getattr(response, "message", None)
+
     content = getattr(message, "content", "") or ""
 
-    print("\n========== QWEN RAW RESPONSE ==========", flush=True)
+    print(
+        "\n========== QWEN RAW RESPONSE ==========",
+        flush=True,
+    )
+
     print(repr(content[:4000]), flush=True)
-    print("=======================================\n", flush=True)
+
+    print(
+        "=======================================\n",
+        flush=True,
+    )
 
     if not content.strip():
         raise ValueError("Qwen returned an empty response.")
 
     data = extract_json(content)
+
     results = normalise_results(data)
 
     if len(results) != len(articles):
+
         raise ValueError(
-            f"Expected {len(articles)} scores but received {len(results)}."
+            f"Expected {len(articles)} scores "
+            f"but received {len(results)}."
         )
 
     return results
 
 
 # =====================================================
-# SINGLE ARTICLE FALLBACK
+# SINGLE ARTICLE SCORING
 # =====================================================
 
 def score_single_article(article: dict, index: int) -> dict:
+
     print(
-        f"Scoring article {index + 1} individually...",
+        f"\nScoring article {index + 1} individually...",
         flush=True,
     )
 
     results = call_scoring_model([article])
 
     if len(results) != 1:
-        raise ValueError("Individual scoring returned an invalid count.")
+
+        raise ValueError(
+            "Individual scoring returned an invalid count."
+        )
 
     return validate_score(results[0], index)
 
 
 # =====================================================
-# BATCH SCORING ENGINE
+# SEQUENTIAL SCORING ENGINE
 # =====================================================
 
 def score_articles_batch(articles: list) -> list:
+
     if not articles:
         return []
 
+    total_articles = len(articles)
+
     print(
-        f"\nStarting Qwen scoring for {len(articles)} articles...",
+        f"\nStarting sequential Qwen scoring for {total_articles} articles...",
         flush=True,
     )
 
-    try:
-        raw_results = call_scoring_model(articles)
+    print(
+        "Memory-saving mode enabled: one article per request.",
+        flush=True,
+    )
 
-        validated_results = []
+    validated_results = []
 
-        for index, result in enumerate(raw_results):
-            scores = validate_score(result, index)
+    for index, article in enumerate(articles):
+
+        try:
+
+            print(
+                f"\nProgress: {index + 1}/{total_articles}",
+                flush=True,
+            )
+
+            scores = score_single_article(article, index)
+
             validated_results.append(scores)
 
             print(
@@ -339,48 +410,32 @@ def score_articles_batch(articles: list) -> list:
                 flush=True,
             )
 
-        print(
-            f"Successfully scored {len(validated_results)} articles.",
-            flush=True,
-        )
+            print(
+                f"Reason: {scores['scoring_reason']}",
+                flush=True,
+            )
 
-        return validated_results
+        except Exception as error:
 
-    except Exception as batch_error:
-        print(
-            f"Batch scoring failed: "
-            f"{type(batch_error).__name__}: {batch_error}",
-            flush=True,
-        )
+            print(
+                f"\nSCORING ERROR — ARTICLE {index + 1}",
+                flush=True,
+            )
 
-        if len(articles) == 1:
+            print(
+                f"{type(error).__name__}: {error}",
+                flush=True,
+            )
+
             raise RuntimeError(
-                f"Scoring failed for article 1: "
-                f"{type(batch_error).__name__}: {batch_error}"
-            ) from batch_error
+                f"Scoring failed for article {index + 1}: "
+                f"{type(error).__name__}: {error}"
+            ) from error
 
-        print(
-            "Retrying articles individually...",
-            flush=True,
-        )
+    print(
+        f"\nSuccessfully scored {len(validated_results)} "
+        f"out of {total_articles} articles.",
+        flush=True,
+    )
 
-        validated_results = []
-
-        for index, article in enumerate(articles):
-            try:
-                scores = score_single_article(article, index)
-                validated_results.append(scores)
-
-                print(
-                    f"Article {index + 1}: "
-                    f"{scores['importance_score']}/100",
-                    flush=True,
-                )
-
-            except Exception as error:
-                raise RuntimeError(
-                    f"Scoring failed for article {index + 1}: "
-                    f"{type(error).__name__}: {error}"
-                ) from error
-
-        return validated_results
+    return validated_results
