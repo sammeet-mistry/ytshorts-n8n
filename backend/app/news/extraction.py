@@ -689,6 +689,22 @@ Return ONLY this JSON structure:
             else {}
         )
 
+        if not isinstance(raw_result, dict):
+            raise ValueError(
+                f"Extraction result {index + 1} is not a JSON object."
+            )
+
+        confidence = raw_result.get("extraction_confidence")
+        if (
+            isinstance(confidence, bool)
+            or not isinstance(confidence, (int, float))
+            or not 0 <= confidence <= 1
+        ):
+            raise ValueError(
+                f"Extraction result {index + 1} has no valid "
+                "extraction_confidence between 0 and 1."
+            )
+
         final_results.append(
             validate_extraction(
                 raw_result,
