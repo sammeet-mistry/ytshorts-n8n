@@ -38,6 +38,7 @@ scoring_status = {
 }
 
 scoring_lock = Lock()
+scoring_execution_lock = Lock()
 
 
 # ==================================================
@@ -196,6 +197,9 @@ def run_automatic_scoring(batch_size: int = 5):
             scoring_status["status"] = "failed"
             scoring_status["error"] = str(error)
 
+    finally:
+        scoring_execution_lock.release()
+
 
 # ==================================================
 # START AUTOMATIC SCORING
@@ -238,6 +242,12 @@ def start_automatic_scoring(
                 "status": "completed",
                 "remaining_unscored": 0
             }
+
+        if not scoring_execution_lock.acquire(blocking=False):
+            raise HTTPException(
+                status_code=409,
+                detail="A scoring operation is already running."
+            )
 
         scoring_status.update({
             "status": "running",
@@ -306,14 +316,14 @@ def score_news(
     db: Session = Depends(get_database)
 ):
 
-    try:
-        with scoring_lock:
-            if scoring_status["status"] == "running":
-                raise HTTPException(
-                    status_code=409,
-                    detail="Automatic scoring is already running."
-                )
+    acquired = scoring_execution_lock.acquire(blocking=False)
+    if not acquired:
+        raise HTTPException(
+            status_code=409,
+            detail="A scoring operation is already running."
+        )
 
+    try:
         result = process_scoring_batch(db, batch_size)
 
         return {
@@ -323,9 +333,6 @@ def score_news(
             "batch_size": batch_size
         }
 
-    except HTTPException:
-        raise
-
     except Exception as error:
 
         db.rollback()
@@ -334,6 +341,9 @@ def score_news(
             status_code=503,
             detail=f"Scoring failed: {str(error)}"
         )
+
+    finally:
+        scoring_execution_lock.release()
 
 
 # ==================================================
