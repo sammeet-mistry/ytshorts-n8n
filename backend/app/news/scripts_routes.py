@@ -186,7 +186,7 @@ def generate_scripts_batch(request: BatchScriptGenerationRequest, db: Session = 
                 "status": result.get("status", "success"),
                 "message": result.get("message", ""),
                 "generated_count": result.get("generated_count", result.get("total", 0)),
-                "failed_count": result.get("failed_count", 0),
+                "failed_count": result.get("failed_count", len(result.get("failures", []))),
                 "failures": result.get("failures", []),
                 "scripts": result.get("scripts", result.get("generated_scripts", [])),
             })
