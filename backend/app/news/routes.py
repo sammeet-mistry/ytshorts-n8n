@@ -378,6 +378,18 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
     for article, result in zip(articles, results):
 
         article.state = result.get("state")
+        article.ai_state = result.get("state")
+        article.geo_scope = "state" if result.get("state") else "unknown"
+        article.detected_states = (
+            __import__("json").dumps([result.get("state")])
+            if result.get("state") else "[]"
+        )
+        article.location_status = (
+            "ai_classified"
+            if result.get("state") and (result.get("extraction_confidence") or 0) >= 0.75
+            else "needs_review"
+        )
+        article.location_source = result.get("state_detection_method")
         article.city = result.get("city")
         article.district = result.get("district")
         article.category = result.get("category")
