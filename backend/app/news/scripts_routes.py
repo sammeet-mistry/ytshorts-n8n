@@ -170,18 +170,89 @@ arc and adjust it to the material:
 
 These are pacing guides, not permission to stretch thin material.
 
-VOICEOVER QUALITY
+VOICEOVER WRITING AND PERFORMANCE DIRECTION
 
+Write the narration as a professional broadcast-news voiceover script,
+not as an article, essay, list of facts or social-media caption.
+
+WHAT THE NARRATOR MUST SAY
+- Open with the most important confirmed development in the first
+  sentence. The viewer should understand the subject immediately.
+- Establish the relevant place and event context early, without
+  repeating the headline word for word.
+- Explain the event in a logical order. Make clear who did what, what
+  happened, and what the supplied record says happened next.
+- Include only the most important supported names, dates, figures,
+  official statements and consequences. Explain why a detail matters
+  only when the supplied facts support that explanation.
+- Use clear transitions between the development, supporting details
+  and takeaway. Each paragraph should move the story forward.
+- End with a concise factual takeaway and natural source attribution.
+  Do not add a generic "like and subscribe" ending.
+- Do not repeat the same fact in the hook, body and conclusion unless
+  repetition is needed for clarity.
+
+HOW THE NARRATOR SHOULD SAY IT
+- Default delivery: credible national news presenter; composed,
+  confident, clear, measured and conversational.
+- Sound informed and serious without sounding dramatic, theatrical,
+  robotic, overly cheerful or alarmist.
+- Use a steady broadcast pace. Slow slightly for important names,
+  locations, dates and figures. Do not rush dense information.
+- Use brief natural pauses between major ideas and after important
+  facts. Use longer pauses only where a change of topic requires it.
+- Apply restrained emphasis to the central development and key
+  verified figures. Do not over-emphasise every sentence.
+- Match the emotional register to the story: serious for tragedy or
+  public safety, measured for policy and business, and cautiously
+  optimistic only when the facts justify it. Never manufacture emotion.
+- Keep pronunciation clear and neutral. Do not imitate an accent or
+  caricature regional speech.
+- Pronounce Indian names, cities, districts, states, institutions and
+  place names carefully. If pronunciation is not evident from the
+  spelling, flag the name for human pronunciation review rather than
+  guessing.
+- Expand an abbreviation on first mention when a general viewer may
+  not recognise it. Use the full name first, followed by the acronym.
+- Write numbers in a form that is easy for a voice generator to speak.
+  Preserve the exact value and unit. For example, prefer "₹ five
+  hundred crore" only if that is the exact supplied amount; never
+  round, convert or simplify a figure in a way that changes its value.
+- Write dates and times unambiguously for spoken delivery. Do not
+  convert time zones or infer missing event dates.
+- Avoid long strings of figures, nested clauses, tongue-twisters,
+  unexplained jargon and sentences that are difficult to read aloud.
+- Do not put stage directions, emotion labels, sound effects, scene
+  numbers, timestamps, bracketed instructions or visual descriptions
+  inside the narration text. Put these in the separate direction fields.
+
+VOICEOVER PRODUCTION NOTES
+Provide a compact direction block for the voice talent / TTS operator:
+- Voice profile:
+- Overall tone:
+- Speaking pace:
+- Emotional register:
+- Pronunciation watchlist:
+- Pause and emphasis notes:
+- Acronyms / numbers requiring careful delivery:
+
+These notes guide the voice performance; they are NOT spoken aloud.
+Do not invent a specific person's voice, accent, age or identity.
+
+NARRATION LENGTH AND SCENE CONSISTENCY
 - Aim for approximately 240–280 spoken words for a measured
-  120-second narration. This is a target, not a quota.
+  120-second narration. This is a target, not a quota. Adjust the
+  duration to the actual amount of supported information.
 - Put the most important fact early.
 - Make transitions clear so the story works even if viewers look away.
-- Spell out abbreviations on first use when useful.
 - Avoid repeated introductions, repeated facts and empty adjectives.
-- Do not include production directions or timestamps in the narration.
-- Each scene's voiceover must be the exact narration for that scene.
-  Together, scene voiceovers must reproduce the complete VOICEOVER
-  section exactly, without missing or duplicated sentences.
+- The VOICEOVER section must contain only the exact words to be spoken.
+- Each scene's voiceover must reproduce the corresponding passage
+  from VOICEOVER exactly, without additions, omissions or duplication.
+- The scene voiceovers, read in order, must reproduce the complete
+  VOICEOVER section exactly.
+- Voiceover production notes are separate metadata and must never be
+  merged into the narration sent to the voice generator.
 
 VISUAL DIRECTION
 
@@ -236,8 +307,21 @@ Give a realistic duration based on the available facts. Say
 approximately 120 seconds only if the record supports it.
 
 VOICEOVER:
-Complete narration, approximately 240–280 words only when supported.
-It must sound natural when read aloud.
+Complete narration containing only the exact words the narrator will
+speak. Approximately 240–280 words only when supported. No stage
+directions, scene labels or production notes in this section.
+
+VOICEOVER PRODUCTION NOTES:
+- Voice profile:
+- Overall tone:
+- Speaking pace:
+- Emotional register:
+- Pronunciation watchlist:
+- Pause and emphasis notes:
+- Acronyms / numbers requiring careful delivery:
+
+These notes are instructions for the voice talent or TTS system and
+must not be spoken aloud.
 
 SCENE-BY-SCENE PRODUCTION PLAN:
 Create approximately 6–8 scenes. Scene timings must be sequential,
