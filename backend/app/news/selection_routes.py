@@ -577,7 +577,7 @@ def create_episode_draft(article_ids, db: Session, eligible_count=None):
         raise HTTPException(status_code=400, detail="Select no more than five stories.")
     validate_story_subset(articles)
     # Always create a new episode. Multiple episodes may share the same date.
-    episode = Episode(edition_date=date.today(), title="India in 5 Stories", status="draft")
+    episode = Episode(edition_date=date.today(), title="Publicnewsbrief.com", status="draft")
     db.add(episode)
     db.flush()
     for position, article in enumerate(articles, start=1):
