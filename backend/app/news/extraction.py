@@ -668,12 +668,15 @@ Return ONLY this JSON structure:
 
             except Exception as error:
 
-                print(
+                message = (
                     "Extraction failed for "
                     f"{article.get('title', 'unknown article')}: {error}"
                 )
+                print(message)
 
-                raw_results.append({})
+                # Do not turn a failed model request into an apparently
+                # successful empty extraction. Leave the batch retryable.
+                raise RuntimeError(message) from error
 
     # Validate and return.
     final_results = []
@@ -685,6 +688,22 @@ Return ONLY this JSON structure:
             if index < len(raw_results)
             else {}
         )
+
+        if not isinstance(raw_result, dict):
+            raise ValueError(
+                f"Extraction result {index + 1} is not a JSON object."
+            )
+
+        confidence = raw_result.get("extraction_confidence")
+        if (
+            isinstance(confidence, bool)
+            or not isinstance(confidence, (int, float))
+            or not 0 <= confidence <= 1
+        ):
+            raise ValueError(
+                f"Extraction result {index + 1} has no valid "
+                "extraction_confidence between 0 and 1."
+            )
 
         final_results.append(
             validate_extraction(

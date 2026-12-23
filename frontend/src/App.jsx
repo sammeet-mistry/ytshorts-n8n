@@ -1,8 +1,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, AlertCircle, ArrowDownToLine, ArrowRight, BarChart3,
-  CheckCircle2, ChevronRight, Clock3, Database, FileCheck2,
+  AlertCircle, ArrowDownToLine, ArrowRight,
+  CheckCircle2, ChevronRight, Database, FileCheck2,
   Globe2, LayoutDashboard, LoaderCircle, Menu, Newspaper,
   Play, RefreshCw, Search, Settings, ShieldCheck, Sparkles,
   SquareStop, Video, X
@@ -11,7 +11,7 @@ import {
   getArticles, getCandidates, getEventGroups, getNewsStats,
   getScoringProgress, getExtractionProgress, getTopNews,
   collectNews, startScoring, startExtraction, analyzeEvents,
-  stopExtraction, getEpisodes, generateEpisode, generateEpisodeScripts,
+  stopExtraction, stopScoring, getEpisodes, generateEpisode, generateEpisodeScripts,
   getEpisodeScripts, updateScript, approveScript
 } from "./services/api";
 import "./App.css";
@@ -41,6 +41,7 @@ function Status({ value }) {
     approved: "success",
     edited: "running",
     verified: "success",
+    auto_verified: "success",
     running: "running",
     failed: "danger",
     stopped: "warning",
@@ -68,8 +69,12 @@ function StatCard({ label, value, detail, icon: Icon }) {
 }
 
 function ProgressCard({ title, progress, description }) {
-  const running = progress?.status === "running";
   const failed = progress?.status === "failed";
+  const percent = Number.isFinite(Number(progress?.progress_percent))
+    ? Math.max(0, Math.min(100, Number(progress.progress_percent)))
+    : progress?.status === "completed" ? 100 : 0;
+  const processed = progress?.total_scored ?? progress?.total_extracted ?? 0;
+  const remaining = progress?.remaining_unscored ?? progress?.remaining_unextracted;
   return (
     <article className="panel progress-card">
       <div className="panel-heading">
@@ -80,21 +85,21 @@ function ProgressCard({ title, progress, description }) {
         <Status value={progress?.status} />
       </div>
       <div className="progress-numbers">
-        <strong>{progress?.total_scored ?? progress?.total_extracted ?? 0}</strong>
-        <span>processed this run</span>
+        <strong>{processed}</strong>
+        <span>processed this run · {percent.toFixed(1)}%</span>
       </div>
       <div className="progress-track">
         <div
           className={`progress-fill ${failed ? "progress-failed" : ""}`}
           style={{
-            width: progress?.status === "completed" ? "100%" : running ? "45%" : "0%"
+            width: String(percent) + "%"
           }}
         />
       </div>
       <div className="progress-footer">
         <span>{progress?.batches_completed ?? 0} batches completed</span>
         <span>
-          {progress?.remaining_unscored ?? progress?.remaining_unextracted ?? "—"} remaining
+          {remaining ?? "—"} remaining
         </span>
       </div>
       {progress?.error && <p className="error-text">{progress.error}</p>}
@@ -168,9 +173,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    refreshData();
+    const initialTimer = setTimeout(refreshData, 0);
     const timer = setInterval(refreshData, 5000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(timer);
+    };
   }, [refreshData]);
 
   async function runAction(name, action, successMessage) {
@@ -339,6 +347,16 @@ export default function App() {
                     <Play size={15} /> Analyse
                   </button>
                 </div>
+                {scoring?.status === "running" && (
+                  <div className="workflow-action">
+                    <div className="workflow-action-icon"><SquareStop /></div>
+                    <div className="workflow-action-copy"><strong>Stop scoring</strong><span>Finish the current batch before stopping.</span></div>
+                    <button className="button button-danger" disabled={!!busy}
+                      onClick={() => runAction("stop-scoring", stopScoring, "Scoring stop requested.")}>
+                      <SquareStop size={15} /> Stop
+                    </button>
+                  </div>
+                )}
                 {extraction?.status === "running" && (
                   <div className="workflow-action">
                     <div className="workflow-action-icon"><SquareStop /></div>
@@ -549,18 +567,6 @@ function TopNewsList({ articles }) {
           <div className="score-pill">{article.importance_score ?? "—"}<small>/100</small></div>
         </div>
       ))}
-    </div>
-  );
-}
-
-function ComingSoon({ icon: Icon, title, description }) {
-  return (
-    <div className="coming-soon panel">
-      <div className="coming-icon"><Icon size={30} /></div>
-      <div className="eyebrow">NEXT PRODUCTION MODULE</div>
-      <h2>{title}</h2>
-      <p>{description}</p>
-      <span className="coming-label"><Clock3 size={14} /> Under development</span>
     </div>
   );
 }

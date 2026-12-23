@@ -393,7 +393,8 @@ def analyze_news_articles(db):
 
         if credibility_passed:
             usable_count += 1
-            canonical_status = "verified"
+            # Basic automated credibility checks passed; this is not proof of multi-source corroboration.
+            canonical_status = "auto_verified"
         else:
             low_credibility_count += 1
             canonical_status = "needs_more_evidence"

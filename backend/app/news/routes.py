@@ -28,13 +28,17 @@ router = APIRouter(prefix="/news", tags=["News Engine"])
 scoring_status = {
     "status": "idle",
     "total_scored": 0,
+    "total_to_process": 0,
     "batches_completed": 0,
     "remaining_unscored": None,
+    "progress_percent": 0,
     "batch_size": 5,
+    "stop_requested": False,
     "error": None
 }
 
 scoring_lock = Lock()
+scoring_execution_lock = Lock()
 
 
 # ==================================================
@@ -44,8 +48,10 @@ scoring_lock = Lock()
 extraction_status = {
     "status": "idle",
     "total_extracted": 0,
+    "total_to_process": 0,
     "batches_completed": 0,
     "remaining_unextracted": None,
+    "progress_percent": 0,
     "batch_size": 2,
     "stop_requested": False,
     "error": None
@@ -140,6 +146,11 @@ def run_automatic_scoring(batch_size: int = 5):
 
         while True:
 
+            with scoring_lock:
+                if scoring_status["stop_requested"]:
+                    scoring_status["status"] = "stopped"
+                    break
+
             db = SessionLocal()
 
             try:
@@ -159,18 +170,35 @@ def run_automatic_scoring(batch_size: int = 5):
                     scoring_status["batches_completed"] += 1
 
                 scoring_status["remaining_unscored"] = remaining
+                total = scoring_status["total_to_process"]
+                processed = scoring_status["total_scored"]
+                scoring_status["progress_percent"] = (
+                    100 if total == 0
+                    else min(100, round(processed / total * 100, 1))
+                )
+                stop_requested = scoring_status["stop_requested"]
+
+            if stop_requested:
+                with scoring_lock:
+                    scoring_status["status"] = "stopped"
+                break
 
             if scored == 0 or remaining == 0:
                 break
 
         with scoring_lock:
-            scoring_status["status"] = "completed"
+            if scoring_status["status"] == "running":
+                scoring_status["status"] = "completed"
+                scoring_status["progress_percent"] = 100
 
     except Exception as error:
 
         with scoring_lock:
             scoring_status["status"] = "failed"
             scoring_status["error"] = str(error)
+
+    finally:
+        scoring_execution_lock.release()
 
 
 # ==================================================
@@ -199,17 +227,37 @@ def start_automatic_scoring(
         )
 
         if remaining == 0:
+            scoring_status.update({
+                "status": "completed",
+                "total_scored": 0,
+                "total_to_process": 0,
+                "batches_completed": 0,
+                "remaining_unscored": 0,
+                "progress_percent": 100,
+                "batch_size": batch_size,
+                "stop_requested": False,
+                "error": None
+            })
             return {
                 "status": "completed",
                 "remaining_unscored": 0
             }
 
+        if not scoring_execution_lock.acquire(blocking=False):
+            raise HTTPException(
+                status_code=409,
+                detail="A scoring operation is already running."
+            )
+
         scoring_status.update({
             "status": "running",
             "total_scored": 0,
+            "total_to_process": remaining,
             "batches_completed": 0,
             "remaining_unscored": remaining,
+            "progress_percent": 0,
             "batch_size": batch_size,
+            "stop_requested": False,
             "error": None
         })
 
@@ -237,6 +285,28 @@ def get_scoring_progress():
 
 
 # ==================================================
+# STOP AUTOMATIC SCORING
+# ==================================================
+
+@router.post("/score/stop")
+def stop_automatic_scoring():
+
+    with scoring_lock:
+        if scoring_status["status"] != "running":
+            return {
+                "status": scoring_status["status"],
+                "message": "No scoring worker is currently running."
+            }
+
+        scoring_status["stop_requested"] = True
+
+        return {
+            "status": "stop_requested",
+            "message": "The current scoring batch will finish before stopping."
+        }
+
+
+# ==================================================
 # MANUAL SCORING
 # ==================================================
 
@@ -245,6 +315,13 @@ def score_news(
     batch_size: int = Query(default=2, ge=1, le=5),
     db: Session = Depends(get_database)
 ):
+
+    acquired = scoring_execution_lock.acquire(blocking=False)
+    if not acquired:
+        raise HTTPException(
+            status_code=409,
+            detail="A scoring operation is already running."
+        )
 
     try:
         result = process_scoring_batch(db, batch_size)
@@ -264,6 +341,9 @@ def score_news(
             status_code=503,
             detail=f"Scoring failed: {str(error)}"
         )
+
+    finally:
+        scoring_execution_lock.release()
 
 
 # ==================================================
@@ -483,6 +563,12 @@ def run_automatic_extraction(batch_size: int = 2):
                     extraction_status["batches_completed"] += 1
 
                 extraction_status["remaining_unextracted"] = remaining
+                total = extraction_status["total_to_process"]
+                processed = extraction_status["total_extracted"]
+                extraction_status["progress_percent"] = (
+                    100 if total == 0
+                    else min(100, round(processed / total * 100, 1))
+                )
 
                 stop_requested = extraction_status["stop_requested"]
 
@@ -494,6 +580,7 @@ def run_automatic_extraction(batch_size: int = 2):
             if extracted == 0 or remaining == 0:
                 with extraction_lock:
                     extraction_status["status"] = "completed"
+                    extraction_status["progress_percent"] = 100
                 break
 
     except Exception as error:
@@ -529,6 +616,17 @@ def start_automatic_extraction(
         )
 
         if remaining == 0:
+            extraction_status.update({
+                "status": "completed",
+                "total_extracted": 0,
+                "total_to_process": 0,
+                "batches_completed": 0,
+                "remaining_unextracted": 0,
+                "progress_percent": 100,
+                "batch_size": batch_size,
+                "stop_requested": False,
+                "error": None
+            })
             return {
                 "status": "completed",
                 "message": "All articles have already been extracted.",
@@ -538,8 +636,10 @@ def start_automatic_extraction(
         extraction_status.update({
             "status": "running",
             "total_extracted": 0,
+            "total_to_process": remaining,
             "batches_completed": 0,
             "remaining_unextracted": remaining,
+            "progress_percent": 0,
             "batch_size": batch_size,
             "stop_requested": False,
             "error": None
