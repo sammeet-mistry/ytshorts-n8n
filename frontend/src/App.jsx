@@ -1,14 +1,8 @@
-
 import React, { useCallback, useEffect, useState } from "react";
 import {
-<<<<<<< HEAD
-  Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUp, BarChart3,
-  CheckCircle2, ChevronRight, Clock3, Database, FileCheck2,
-=======
-  AlertCircle, ArrowDownToLine, ArrowRight,
+  Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUp,
   CheckCircle2, ChevronRight, Database, FileCheck2,
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
-  Globe2, LayoutDashboard, LoaderCircle, Menu, Newspaper,
+  LayoutDashboard, LoaderCircle, Menu, Newspaper,
   Play, RefreshCw, Search, Settings, ShieldCheck, Sparkles, MapPinned,
   SquareStop, Video, X
 } from "lucide-react";
@@ -17,14 +11,9 @@ import {
   getArticles, getCandidates, getEventGroups, getNewsStats,
   getScoringProgress, getExtractionProgress, getTopNews,
   collectNews, startScoring, startExtraction, analyzeEvents,
-<<<<<<< HEAD
-  stopExtraction, getSelectionCandidates, saveEpisodeDraft,
-  approveEpisode, getEpisodes, generateEpisode, getTrendingArticles, getArticleAnalytics,
-  searchNews
-=======
-  stopExtraction, stopScoring, getEpisodes, generateEpisode, generateEpisodeScripts,
-  getEpisodeScripts, updateScript, approveScript
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
+  stopExtraction, stopScoring, getSelectionCandidates, saveEpisodeDraft,
+  approveEpisode, getEpisodes, generateEpisode, getTrendingArticles,
+  getArticleAnalytics, searchNews
 } from "./services/api";
 
 import "./App.css";
@@ -64,11 +53,8 @@ function Status({ value }) {
   const styles = {
     completed: "success",
     verified: "success",
-<<<<<<< HEAD
     ready: "success",
-=======
     auto_verified: "success",
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
     running: "running",
     failed: "danger",
     stopped: "warning",
@@ -98,15 +84,15 @@ function StatCard({ label, value, detail, icon: Icon }) {
 
 function ProgressCard({ title, progress, description }) {
   const failed = progress?.status === "failed";
-<<<<<<< HEAD
-
-=======
-  const percent = Number.isFinite(Number(progress?.progress_percent))
+  const hasProgressPercent =
+    progress?.progress_percent !== null &&
+    progress?.progress_percent !== undefined &&
+    Number.isFinite(Number(progress.progress_percent));
+  const percent = hasProgressPercent
     ? Math.max(0, Math.min(100, Number(progress.progress_percent)))
     : progress?.status === "completed" ? 100 : 0;
   const processed = progress?.total_scored ?? progress?.total_extracted ?? 0;
   const remaining = progress?.remaining_unscored ?? progress?.remaining_unextracted;
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
   return (
     <article className="panel progress-card">
       <div className="panel-heading">
@@ -118,31 +104,15 @@ function ProgressCard({ title, progress, description }) {
       </div>
 
       <div className="progress-numbers">
-<<<<<<< HEAD
-        <strong>
-          {progress?.total_scored ?? progress?.total_extracted ?? 0}
-        </strong>
-        <span>processed this run</span>
-=======
         <strong>{processed}</strong>
         <span>processed this run · {percent.toFixed(1)}%</span>
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
       </div>
 
       <div className="progress-track">
         <div
           className={`progress-fill ${failed ? "progress-failed" : ""}`}
           style={{
-<<<<<<< HEAD
-            width:
-              progress?.status === "completed"
-                ? "100%"
-                : running
-                  ? "45%"
-                  : "0%",
-=======
-            width: String(percent) + "%"
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
+            width: String(percent) + "%",
           }}
         />
       </div>
@@ -150,13 +120,7 @@ function ProgressCard({ title, progress, description }) {
       <div className="progress-footer">
         <span>{progress?.batches_completed ?? 0} batches completed</span>
         <span>
-<<<<<<< HEAD
-          {progress?.remaining_unscored ??
-            progress?.remaining_unextracted ??
-            "—"} remaining
-=======
           {remaining ?? "—"} remaining
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
         </span>
       </div>
 
@@ -287,15 +251,10 @@ export default function App() {
   useEffect(() => {
     const initialTimer = setTimeout(refreshData, 0);
     const timer = setInterval(refreshData, 5000);
-<<<<<<< HEAD
-
-    return () => clearInterval(timer);
-=======
     return () => {
       clearTimeout(initialTimer);
       clearInterval(timer);
     };
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
   }, [refreshData]);
 
   useEffect(() => {
@@ -650,20 +609,22 @@ export default function App() {
                     <Play size={15} /> Analyse
                   </button>
                 </div>
-<<<<<<< HEAD
-
-=======
                 {scoring?.status === "running" && (
                   <div className="workflow-action">
                     <div className="workflow-action-icon"><SquareStop /></div>
-                    <div className="workflow-action-copy"><strong>Stop scoring</strong><span>Finish the current batch before stopping.</span></div>
-                    <button className="button button-danger" disabled={!!busy}
-                      onClick={() => runAction("stop-scoring", stopScoring, "Scoring stop requested.")}>
+                    <div className="workflow-action-copy">
+                      <strong>Stop scoring</strong>
+                      <span>Finish the current batch before stopping.</span>
+                    </div>
+                    <button
+                      className="button button-danger"
+                      disabled={!!busy}
+                      onClick={() => runAction("stop-scoring", stopScoring, "Scoring stop requested.")}
+                    >
                       <SquareStop size={15} /> Stop
                     </button>
                   </div>
                 )}
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
                 {extraction?.status === "running" && (
                   <div className="workflow-action">
                     <div className="workflow-action-icon"><SquareStop /></div>
@@ -786,7 +747,6 @@ export default function App() {
               </div>
             </>
           )}
-
 
           {activeTab === "trending" && (
             <>
@@ -1226,7 +1186,6 @@ function TopNewsList({ articles }) {
     </div>
   );
 }
-<<<<<<< HEAD
 
 function SelectionWorkspace({ onOpenStudio }) {
   const [items, setItems] = useState([]);
@@ -1240,51 +1199,152 @@ function SelectionWorkspace({ onOpenStudio }) {
     try {
       const candidateData = await getSelectionCandidates();
       setItems(candidateData.candidates || []);
-    } catch (e) { setError(e.message); }
+    } catch (e) {
+      setError(e.message || "Unable to load selection candidates.");
+    }
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
 
-  const toggle = (item) => setSelected((current) =>
-    current.includes(item.id) ? current.filter((id) => id !== item.id)
-      : current.length < 5 ? [...current, item.id] : current
-  );
+  const toggle = (item) => {
+    setSelected((current) =>
+      current.includes(item.id)
+        ? current.filter((id) => id !== item.id)
+        : current.length < 5
+          ? [...current, item.id]
+          : current
+    );
+  };
 
   const createDraft = async () => {
-    setBusy(true); setError(""); setMessage("");
+    if (!selected.length || busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
     try {
       const result = await saveEpisodeDraft(selected);
-      setEpisode(result.episode); setMessage(result.message); setSelected([]);
+      setEpisode(result.episode || null);
+      setMessage(result.message || "Episode draft created.");
+      setSelected([]);
       await refresh();
-    } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
+    } catch (e) {
+      setError(e.message || "Unable to create episode draft.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const approve = async (id) => {
-    setBusy(true); setError(""); setMessage("");
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
     try {
       const result = await approveEpisode(id);
-      setEpisode(result.episode); setMessage(result.message); await refresh();
-    } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
+      setEpisode(result.episode || null);
+      setMessage(result.message || "Episode approved.");
+      await refresh();
+    } catch (e) {
+      setError(e.message || "Unable to approve episode.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <div className="selection-workspace">
       <div className="panel selection-toolbar">
-        <div><strong>{selected.length}/5 stories selected</strong><p>Each draft creates a new episode. Create as many episodes as needed, including multiple episodes on the same date.</p></div>
-        <button className="button button-primary" disabled={busy || selected.length < 1} onClick={createDraft}>{busy ? "Saving…" : "Create new episode"}</button>
+        <div>
+          <strong>{selected.length}/5 stories selected</strong>
+          <p>Each draft creates a new episode. Create as many episodes as needed, including multiple episodes on the same date.</p>
+        </div>
+        <button
+          className="button button-primary"
+          disabled={busy || selected.length < 1}
+          onClick={createDraft}
+        >
+          {busy ? "Saving…" : "Create new episode"}
+        </button>
       </div>
+
       {message && <div className="alert alert-success">{message}</div>}
       {error && <div className="alert alert-error">{error}</div>}
-      {episode && <div className="panel selection-toolbar"><div><strong>Episode #{episode.id} · {episode.status}</strong><p>{episode.selected_count}/5 stories.</p></div>{episode.status === "ready" ? <button className="button button-primary" onClick={() => onOpenStudio(episode.id)}>Open Script Studio</button> : <button className="button button-primary" disabled={busy || episode.selected_count !== 5} onClick={() => approve(episode.id)}>Approve episode</button>}</div>}
-      <div className="section-heading section-heading-spaced"><div><h2>Available stories</h2><p>Select up to five distinct stories for a new episode.</p></div></div>
-      <div className="selection-list">
-        {items.map((item) => { const chosen = selected.includes(item.id); const disabled = !chosen && selected.length >= 5; return <article className={`panel selection-card ${chosen ? "selection-card-chosen" : ""}`} key={item.id}><label className="selection-check"><input type="checkbox" checked={chosen} disabled={disabled} onChange={() => toggle(item)} /></label><div className="selection-card-main"><div className="selection-card-meta"><span>#{item.id}</span><span>{item.importance_score ?? "—"}/100</span><span>{item.verification_status || "unverified"}</span></div><a href={item.url} target="_blank" rel="noreferrer">{item.title}</a><p>{[item.source, item.city, item.state, item.category].filter(Boolean).join(" · ")}</p>{!item.eligible_for_selection && <small className="eligibility-reasons">AI review warning: {(item.eligibility_reasons || []).join("; ")}.</small>}</div></article>; })}
+
+      {episode && (
+        <div className="panel selection-toolbar">
+          <div>
+            <strong>Episode #{episode.id} · {episode.status}</strong>
+            <p>{episode.selected_count ?? episode.stories?.length ?? 0}/5 stories.</p>
+          </div>
+          {episode.status === "ready" ? (
+            <button
+              className="button button-primary"
+              onClick={() => onOpenStudio(episode.id)}
+            >
+              Open Script Studio
+            </button>
+          ) : (
+            <button
+              className="button button-primary"
+              disabled={busy || episode.selected_count !== 5}
+              onClick={() => approve(episode.id)}
+            >
+              Approve episode
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="section-heading section-heading-spaced">
+        <div>
+          <h2>Available stories</h2>
+          <p>Select up to five distinct stories for a new episode.</p>
+        </div>
       </div>
-      {!items.length && <div className="panel"><EmptyState message="No extracted candidate stories yet. Run extraction and verification, then refresh this page." /></div>}
+
+      <div className="selection-list">
+        {items.map((item) => {
+          const chosen = selected.includes(item.id);
+          const disabled = !chosen && selected.length >= 5;
+          return (
+            <article
+              className={`panel selection-card ${chosen ? "selection-card-chosen" : ""}`}
+              key={item.id}
+            >
+              <label className="selection-check">
+                <input
+                  type="checkbox"
+                  checked={chosen}
+                  disabled={disabled}
+                  onChange={() => toggle(item)}
+                />
+              </label>
+              <div className="selection-card-main">
+                <div className="selection-card-meta">
+                  <span>#{item.id}</span>
+                  <span>{item.importance_score ?? "—"}/100</span>
+                  <span>{item.verification_status || "unverified"}</span>
+                </div>
+                <a href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
+                <p>{[item.source, item.city, item.state, item.category].filter(Boolean).join(" · ")}</p>
+                {!item.eligible_for_selection && (
+                  <small className="eligibility-reasons">
+                    AI review warning: {(item.eligibility_reasons || []).join("; ")}.
+                  </small>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {!items.length && (
+        <div className="panel">
+          <EmptyState message="No extracted candidate stories yet. Run extraction and verification, then refresh this page." />
+        </div>
+      )}
     </div>
   );
 }
-=======
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449

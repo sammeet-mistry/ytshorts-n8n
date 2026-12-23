@@ -1158,7 +1158,6 @@ summary {
   }
 }
 
-<<<<<<< HEAD
 /* ==================================================
    MANUAL EDITORIAL SELECTION AND SCRIPT STUDIO
 ================================================== */
@@ -1597,12 +1596,12 @@ td { color: #536054; border-bottom-color: #edf0eb; }
 .status-running { border-color: #d8e3ef; }
 .score-pill { background: #eff5ec; color: #3f6846; }
 .workflow-action { border-color: var(--line); }
-.workflow-action:hover { border-color: #c8d5c6; background: #ff7f7f; }
+.workflow-action:hover { border-color: #c8d5c6; background: #ffffff; }
 .selection-card-chosen { border: 1px solid #8fa98d; background: #f7faf6; }
 .selection-check input { accent-color: var(--green); }
 .script-list-item { border: 1px solid transparent; border-radius: 8px; }
 .script-list-item:hover { background: #f6f8f4; border-color: #e0e7de; }
-.script-list-item.active { background: #eff5ec; border-color: #ff0000; color: #294b32; }
+.script-list-item.active { background: #eff5ec; border-color: #e3120b; color: #294b32; }
 
 button:focus-visible, a:focus-visible, input:focus-visible,
 textarea:focus-visible, select:focus-visible {
@@ -2035,7 +2034,7 @@ option, th, td, li, summary,
 button.button-primary,
 button.button-primary * {
   color: #000000 !important;
-=======
+}
 /* EPISODE SELECTION AND SCRIPT STUDIO */
 .episode-panel { padding: 20px; margin-bottom: 24px; }
 .episode-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
@@ -2198,5 +2197,4 @@ details summary {
 .icon-button:hover {
   background: #fff0ef;
   color: #e3120b;
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
 }
