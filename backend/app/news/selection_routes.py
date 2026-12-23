@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_database
-from app.news.models import NewsArticle, Episode, EpisodeStory
+from app.news.models import NewsArticle, Episode, EpisodeStory, StoryScript
 from app.news.trending_routes import article_trending_metrics
 
 
@@ -620,6 +620,29 @@ def get_episodes(db: Session = Depends(get_database)):
 # ==================================================
 # GET ONE EPISODE
 # ==================================================
+
+@router.delete("/episodes/{episode_id}")
+def delete_episode(episode_id: int, db: Session = Depends(get_database)):
+    episode = db.query(Episode).filter(Episode.id == episode_id).first()
+    if not episode:
+        raise HTTPException(status_code=404, detail="Episode not found.")
+
+    # Remove generated scripts first; episode stories are deleted by the
+    # Episode relationship's delete-orphan cascade.
+    deleted_scripts = (
+        db.query(StoryScript)
+        .filter(StoryScript.episode_id == episode_id)
+        .delete(synchronize_session=False)
+    )
+    db.delete(episode)
+    db.commit()
+    return {
+        "deleted": True,
+        "episode_id": episode_id,
+        "deleted_scripts": deleted_scripts,
+        "message": f"Episode #{episode_id} and its scripts were permanently deleted.",
+    }
+
 
 @router.get("/episodes/{episode_id}")
 def get_episode(
