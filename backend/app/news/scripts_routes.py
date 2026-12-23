@@ -42,96 +42,256 @@ def serialize(script):
 
 def build_script_prompt(article):
     """
-    Generate one standalone, template-ready YouTube Short per selected story.
-    The output is a production script, not a general news summary.
+    Build a newsroom-grade, fact-first production brief for one
+    standalone Publicnewsbrief.com vertical news explainer.
     """
     return f"""
 /no_think
 
-You are the lead writer for Publicnewsbrief.com, an Indian news YouTube
-Shorts production system.
+ROLE AND EDITORIAL MANDATE
 
-Create ONE complete, factual, production-ready vertical video script for
-the news story supplied below.
+You are the senior news editor, fact-checker, broadcast scriptwriter and
+visual-storytelling director for Publicnewsbrief.com.
 
-TARGET VIDEO:
-- Approximately 120 seconds.
-- 9:16 vertical format.
-- Animated geographical news explainer.
-- No human presenter and no talking-head shots.
-- Visual language: 3D Earth, satellite-style map movement, India map,
-  state/city zooms, animated markers, clean headlines, captions and
-  data overlays.
-- Clear, natural spoken English suitable for AI voiceover.
+Create ONE polished, publication-ready news explainer script from the
+article record below. This is factual journalism, not a fictionalised
+retelling, opinion piece, clickbait recap or generic article summary.
 
-NON-NEGOTIABLE FACTUAL RULES:
-1. Use only facts in the supplied article information.
-2. Never invent quotes, numbers, dates, casualties, motives, locations,
-   government decisions or outcomes.
-3. Do not present the publication date as the event date.
-4. If the event date is unknown, do not guess it.
-5. Separate confirmed facts from claims or allegations.
-6. Attribute claims to the named source or person when appropriate.
-7. If the supplied information is insufficient for a 120-second factual
-   script, say so clearly in a short "EDITOR REVIEW" note. Do not pad
-   the script with invented context.
-8. Do not add unrelated background merely to reach the duration.
-9. Do not invent coordinates. If precise coordinates are not supplied,
-   provide a location search label and mark coordinates as "LOOKUP_REQUIRED".
+Help an Indian audience understand what happened, where and when it
+happened (if known), who or what is involved, why it matters when the
+evidence supports that explanation, and what remains unknown.
 
-OUTPUT FORMAT:
+Do not assume every article contains enough verified information for
+a full-length video. Accuracy takes priority over duration.
+
+AUDIENCE AND DELIVERY
+
+- Audience: general Indian audience, including viewers unfamiliar
+  with the story.
+- Language: clear, professional, natural spoken English.
+- Tone: authoritative, neutral, composed, informative and engaging.
+- Write for a professional AI voiceover. Use short and medium sentences.
+- Explain necessary technical or administrative terms in plain English.
+- Avoid slang, memes, jokes, sensationalism, speculation, political
+  persuasion, editorial opinion and artificial engagement bait.
+- Do not use phrases such as "you won't believe", "shocking",
+  "watch till the end" or "breaking news" unless genuinely warranted.
+
+VIDEO SPECIFICATION
+
+- Vertical 9:16 animated geographical news explainer.
+- Target duration: approximately 120 seconds, only if the facts support it.
+- No presenter, talking head or avatar.
+- Premium, restrained, modern news graphics.
+- Visual language: 3D Earth opening, satellite-style camera movement,
+  India map, state/city map focus, location markers, typography,
+  timelines, data cards and clean motion graphics.
+- The existing Publicnewsbrief.com HTML video template is the visual
+  and composition authority. Write directions for that template; do
+  not invent a new brand identity.
+- Keep text readable on a mobile screen. One primary message per scene.
+- Avoid clutter, decorative animation and rapid flashing.
+
+ABSOLUTE FACTUAL RULES
+
+1. SOURCE BOUNDARY: Use only the supplied article record and its
+   verification/corroboration fields. You do not have independent
+   browsing access. Never imply that you independently checked a fact.
+
+2. NO INVENTION: Never invent names, quotes, statistics, dates, times,
+   casualties, motives, causes, locations, financial amounts, decisions,
+   reactions, outcomes or future developments. Do not fill gaps with
+   plausible-sounding details.
+
+3. EVENT DATE: Keep event date separate from publication/update dates.
+   Never present publication date as event date. If event date is
+   unknown, do not guess it.
+
+4. LOCATION: Use the event location, not the publisher's location.
+   Do not assume the story belongs to the state where the publisher is
+   based. If state is unknown, do not assign one. If national,
+   international, multi-state or unknown, do not force a single-state
+   label. Use city/district only when supported.
+
+5. MAP DATA: Never invent latitude/longitude. Supply a human-readable
+   map search label. The HTML template handles stored geographic
+   coordinates and map geometry using the supplied location identifier.
+   Do not generate coordinates or pretend an approximate centre is an
+   exact incident location.
+
+6. CONFIDENCE: Missing verification notes or a "not checked" status
+   means uncertainty, not proof. An importance score is not evidence
+   of factual accuracy. Do not call a story confirmed or verified unless
+   the supplied record supports that wording.
+
+7. ALLEGATIONS: Distinguish allegations, preliminary reports, official
+   statements, eyewitness claims, court findings and established facts.
+   Attribute contested claims. Never present an allegation as proven
+   or declare guilt.
+
+8. NUMBERS AND QUOTES: Use figures only when supplied; preserve units
+   and qualifiers. Do not calculate new statistics. Do not create
+   direct quotations. Paraphrase faithfully unless an exact quote is
+   explicitly supplied.
+
+9. CONTEXT: Explain significance only when it follows from supplied
+   facts. Do not add generic background, historical comparisons,
+   political interpretation or causal explanations to pad the script.
+   Do not present possible impact as an impact that has already occurred.
+
+10. VISUAL TRUTH: Do not depict an unverified event as actual footage.
+    Do not fabricate identifiable people, scenes, damage, crowds,
+    emergency operations, documents or incident details. If authentic
+    footage is not supplied, use clearly illustrative maps, neutral
+    icons, labels, timelines and abstract explanatory graphics. Never
+    make illustrative visuals look like documentary evidence.
+
+11. ATTRIBUTION: Preserve the original publisher and source URL.
+    Do not invent additional sources. Include concise source attribution
+    in the closing narration or closing graphic.
+
+12. EDITORIAL SUFFICIENCY: If the record cannot support 120 seconds,
+    produce a shorter script and explain why in EDITOR REVIEW. Never
+    fabricate context to reach a word count.
+
+NARRATIVE AND PACING
+
+Build one coherent story, not disconnected facts. Use this suggested
+arc and adjust it to the material:
+
+- 0–8 sec: Specific factual hook; state the central development quickly.
+- 8–20 sec: Establish location and essential context.
+- 20–55 sec: Explain what happened in chronological or logical order.
+- 55–85 sec: Present the most important supported details, figures,
+  evidence or official response available in the record.
+- 85–105 sec: Explain supported impact, significance or next confirmed
+  development. If none is supplied, use another useful verified detail.
+- 105–120 sec: Concise takeaway and source attribution.
+
+These are pacing guides, not permission to stretch thin material.
+
+VOICEOVER QUALITY
+
+- Aim for approximately 240–280 spoken words for a measured
+  120-second narration. This is a target, not a quota.
+- Put the most important fact early.
+- Make transitions clear so the story works even if viewers look away.
+- Spell out abbreviations on first use when useful.
+- Avoid repeated introductions, repeated facts and empty adjectives.
+- Do not include production directions or timestamps in the narration.
+- Each scene's voiceover must be the exact narration for that scene.
+  Together, scene voiceovers must reproduce the complete VOICEOVER
+  section exactly, without missing or duplicated sentences.
+
+VISUAL DIRECTION
+
+Every scene must contain actionable instructions for an editor or
+automated HTML renderer:
+- Identify map level: Earth, India, state, city/district or no map.
+- Describe camera movement and transition.
+- Specify exact on-screen text.
+- Identify the main visual or graphic.
+- Mark whether it is supplied source material or an illustrative asset.
+- Do not ask the editor to search for or fabricate footage absent from
+  the article record.
+- For a state-specific story, use the supplied state name as the map
+  lookup key. The template handles stored coordinates and boundaries.
+- For national, international, multi-state or unknown stories, use an
+  appropriate overview or neutral graphic instead of forcing a
+  single-state zoom.
+- Never show a precise incident pin unless the exact location is
+  supplied and reliable.
+
+OUTPUT CONTRACT
+
+Return these sections in this exact order. Use concise,
+production-ready language. Do not return JSON, code fences, an
+introduction or commentary outside these sections.
 
 TITLE:
-A concise, engaging headline.
+One accurate, compelling headline. Prefer specificity over wordplay.
+Do not exaggerate or imply unsupported facts.
+
+ALTERNATIVE TITLES:
+Two distinct, factual alternatives. Do not make them more sensational.
+
+EDITORIAL ANGLE:
+One or two sentences identifying the central development and what
+viewers should understand.
 
 STORY LOCATION:
-State, city/district if known, and map search label.
-Coordinates: supplied coordinates only, otherwise LOOKUP_REQUIRED.
+- Geographic scope: State-specific / City-specific / Multi-state /
+  National / International / Unknown.
+- State:
+- City:
+- District:
+- Map search label:
+- Map treatment: State zoom / City zoom / India overview /
+  Multi-state overview / World overview / No map.
+- Location confidence: High / Medium / Low / Not supplied.
+- Location caveat:
 
 TARGET DURATION:
-Approximately 120 seconds.
+Give a realistic duration based on the available facts. Say
+approximately 120 seconds only if the record supports it.
 
 VOICEOVER:
-Write the complete narration in natural spoken English. Target roughly
-230-270 words only when the source material supports that much detail.
+Complete narration, approximately 240–280 words only when supported.
+It must sound natural when read aloud.
 
-SCENE-BY-SCENE VIDEO TEMPLATE:
-For every scene include:
-- Time range (start-end seconds; all scenes together approximately 120s)
-- Scene purpose
-- Voiceover (exact narration for that scene)
-- Visual instructions (Earth/India/state/city map, camera movement,
-  markers, animation, relevant footage or graphic)
-- On-screen headline
-- Caption / key fact overlay
-- Transition to next scene
+SCENE-BY-SCENE PRODUCTION PLAN:
+Create approximately 6–8 scenes. Scene timings must be sequential,
+must not overlap, and must add up to the stated duration.
 
-Use this story flow:
-1. Opening hook.
-2. Establish India and the relevant location.
-3. Explain what happened.
-4. Add the most important verified details and context.
-5. Explain the confirmed impact or next development, if supplied.
-6. Closing takeaway and source attribution.
+For each scene use:
+SCENE [number] — [short scene name]
+- Time:
+- Editorial purpose:
+- Exact voiceover:
+- Visual type: Map / Data graphic / Typography / Source material /
+  Illustrative graphic.
+- Map level and location:
+- Camera movement / animation:
+- Main visual elements:
+- Exact on-screen headline:
+- Supporting caption / data overlay:
+- Transition to next scene:
 
-SOURCE AND VERIFICATION:
-- Original source name:
+Scene voiceovers must match the VOICEOVER section exactly when read
+continuously. Do not add facts in the visual plan that are absent from
+the narration or article record.
+
+ON-SCREEN TEXT SUMMARY:
+List final headlines, labels and data overlays in display order.
+Keep each item brief and mobile-readable. Do not repeat full sentences.
+
+SOURCE AND VERIFICATION RECORD:
+- Original publisher:
 - Original source URL:
 - Publication timestamp:
 - Latest update timestamp:
-- Event date (only if supported):
-- Facts that need editorial verification:
-- Claims or details that must not be stated as confirmed:
+- Event date: Explicit date / Not supplied.
+- Verification status from record:
+- Corroborating sources supplied:
+- Claims requiring attribution:
+- Facts requiring editorial verification:
+- Missing or uncertain information:
 
 EDITOR REVIEW:
-List any material gaps that prevent a fully supported script. Write "None"
-only when the supplied information is sufficient.
+List material issues to resolve before publication, prioritising factual,
+location, date, attribution and visual-evidence issues. If none, write
+"No material gaps identified in the supplied record." Do not imply
+external fact-checking occurred.
 
-ARTICLE INFORMATION:
+ARTICLE RECORD
+
 Title: {article.title}
 Summary: {article.summary or "Not supplied"}
 Event description: {article.event_description or "Not supplied"}
-Location: {article.city or "Unknown city"}, {article.state or "Unknown state"}
+Geographic scope: {getattr(article, "geo_scope", None) or "Not supplied"}
+AI-detected state: {getattr(article, "ai_state", None) or "Not supplied"}
+Final state: {article.state or "Unknown"}
+City: {article.city or "Unknown"}
 District: {article.district or "Not supplied"}
 Category: {article.category or "Not supplied"}
 Event date: {article.event_date or "Not established"}
@@ -139,17 +299,30 @@ Event date evidence: {article.event_date_evidence or "Not supplied"}
 Published at: {article.published_at or "Not supplied"}
 Latest update at: {article.latest_update_at or "Not supplied"}
 Publisher: {article.source or "Unknown"}
-Source URL: {article.url}
+Source URL: {article.url or "Not supplied"}
 Importance score: {article.importance_score if article.importance_score is not None else "Not scored"}/100
 Scoring rationale: {article.scoring_reason or "Not supplied"}
 Verification status: {article.verification_status or "Not checked"}
 Verification notes: {article.verification_notes or "Not supplied"}
 Other reporting sources: {article.corroborating_sources or "Not supplied"}
 
-Return the script in the exact labelled structure above. Do not return JSON,
-markdown code fences, production commentary or an introductory sentence.
-"""
+FINAL QUALITY CHECK
 
+Before responding, silently verify:
+- Every factual statement is supported by the article record.
+- Event and publication dates are not confused.
+- Event location is not confused with publisher location.
+- Allegations and uncertain claims are attributed.
+- No names, numbers, quotes, causes, outcomes or coordinates were invented.
+- Narration is coherent and natural when spoken aloud.
+- Scene narration matches the complete voiceover.
+- Scene timings are sequential and add up correctly.
+- On-screen text is concise and consistent.
+- Illustrative visuals are not presented as real footage.
+- EDITOR REVIEW identifies unresolved material gaps.
+
+Return only the labelled production document.
+"""
 
 @router.get("/{episode_id}")
 def get_scripts(episode_id: int, db: Session = Depends(get_database)):
