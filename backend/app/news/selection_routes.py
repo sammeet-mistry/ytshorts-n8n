@@ -576,17 +576,10 @@ def create_episode_draft(article_ids, db: Session, eligible_count=None):
     if len(articles) > REQUIRED_STORIES:
         raise HTTPException(status_code=400, detail="Select no more than five stories.")
     validate_story_subset(articles)
-    today = date.today()
-    episode = db.query(Episode).filter(Episode.edition_date == today).first()
-    if episode and episode.status == "ready":
-        raise HTTPException(status_code=409, detail="Today's episode is already approved. Create or edit scripts from Script Studio.")
-    if episode is None:
-        episode = Episode(edition_date=today, title="India in 5 Stories", status="draft")
-        db.add(episode)
-        db.flush()
-    else:
-        episode.stories.clear()
-        db.flush()
+    # Always create a new episode. Multiple episodes may share the same date.
+    episode = Episode(edition_date=date.today(), title="India in 5 Stories", status="draft")
+    db.add(episode)
+    db.flush()
     for position, article in enumerate(articles, start=1):
         episode.stories.append(EpisodeStory(article_id=article.id, position=position))
     episode.status = "draft"
