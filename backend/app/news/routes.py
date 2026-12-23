@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 
 from app.database import get_database, SessionLocal
-from app.news.models import NewsArticle
+from app.news.models import NewsArticle, EpisodeStory, StoryScript
 from app.news.collector import collect_all_news
 from app.news.scoring import score_articles_batch
 from app.news.extraction import extract_article_batch
@@ -633,6 +633,96 @@ def extract_news(
         raise HTTPException(
             status_code=503,
             detail=f"Extraction failed: {str(error)}"
+        )
+
+
+
+# ==================================================
+# NEWSROOM RETENTION / CLEANUP
+# ==================================================
+
+from sqlalchemy import exists, func
+
+
+def _old_news_query(db: Session, hours: int):
+    cutoff = datetime.utcnow() - timedelta(hours=hours)
+    age_reference = func.coalesce(
+        NewsArticle.latest_update_at,
+        NewsArticle.published_at,
+        NewsArticle.collected_at,
+    )
+    protected_reference = (
+        exists().where(EpisodeStory.article_id == NewsArticle.id)
+        | exists().where(StoryScript.article_id == NewsArticle.id)
+        | exists().where(NewsArticle.duplicate_of_id == NewsArticle.id)
+    )
+    return db.query(NewsArticle).filter(
+        age_reference < cutoff,
+        ~protected_reference,
+    )
+
+
+@router.get("/cleanup/preview")
+def preview_old_news(
+    hours: int = Query(..., ge=1, le=24),
+    db: Session = Depends(get_database),
+):
+    if hours not in (6, 12, 24):
+        raise HTTPException(status_code=400, detail="Hours must be 6, 12 or 24.")
+
+    cutoff = datetime.utcnow() - timedelta(hours=hours)
+    age_reference = func.coalesce(
+        NewsArticle.latest_update_at,
+        NewsArticle.published_at,
+        NewsArticle.collected_at,
+    )
+    protected_reference = (
+        exists().where(EpisodeStory.article_id == NewsArticle.id)
+        | exists().where(StoryScript.article_id == NewsArticle.id)
+        | exists().where(NewsArticle.duplicate_of_id == NewsArticle.id)
+    )
+    return {
+        "hours": hours,
+        "cutoff": cutoff.isoformat(),
+        "eligible_for_deletion": _old_news_query(db, hours).count(),
+        "protected_in_editions": db.query(NewsArticle).filter(
+            age_reference < cutoff,
+            protected_reference,
+        ).count(),
+    }
+
+
+@router.delete("/cleanup")
+def delete_old_news(
+    hours: int = Query(..., ge=1, le=24),
+    db: Session = Depends(get_database),
+):
+    if hours not in (6, 12, 24):
+        raise HTTPException(status_code=400, detail="Hours must be 6, 12 or 24.")
+
+    try:
+        article_ids = [
+            article_id
+            for (article_id,) in _old_news_query(db, hours)
+            .with_entities(NewsArticle.id)
+            .all()
+        ]
+        deleted_count = len(article_ids)
+        if article_ids:
+            db.query(NewsArticle).filter(
+                NewsArticle.id.in_(article_ids)
+            ).delete(synchronize_session=False)
+        db.commit()
+        return {
+            "status": "success",
+            "deleted": deleted_count,
+            "message": f"Deleted {deleted_count} articles older than {hours} hours.",
+        }
+    except Exception as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"News cleanup failed: {error}",
         )
 
 

@@ -36,7 +36,7 @@ async function request(path, options = {}) {
 // NEWS
 // ==================================================
 
-export const getNewsStats = () => request("/news/stats");
+export const getNewsStats = () => request("/news/stats");\n\nexport const previewOldNews = (hours) => request(`/news/cleanup/preview?hours=${hours}`);\n\nexport const deleteOldNews = (hours) => request(`/news/cleanup?hours=${hours}`, { method: "DELETE" });
 
 export const getArticles = () => request("/news/?limit=200");
 

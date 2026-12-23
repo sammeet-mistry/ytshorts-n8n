@@ -19,6 +19,7 @@ import {
 } from "./services/api";
 
 import "./App.css";
+import NewsroomCleanup from "./NewsroomCleanup";
 
 const navigation = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -669,6 +670,8 @@ export default function App() {
                   <ArrowDownToLine size={17} /> Collect news
                 </button>
               </div>
+
+              <NewsroomCleanup onComplete={refreshData} />
 
               <div className="toolbar">
                 <div className="search-box">
