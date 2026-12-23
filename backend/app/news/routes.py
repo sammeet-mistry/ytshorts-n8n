@@ -28,9 +28,12 @@ router = APIRouter(prefix="/news", tags=["News Engine"])
 scoring_status = {
     "status": "idle",
     "total_scored": 0,
+    "total_to_process": 0,
     "batches_completed": 0,
     "remaining_unscored": None,
+    "progress_percent": 0,
     "batch_size": 5,
+    "stop_requested": False,
     "error": None
 }
 
@@ -140,6 +143,11 @@ def run_automatic_scoring(batch_size: int = 5):
 
         while True:
 
+            with scoring_lock:
+                if scoring_status["stop_requested"]:
+                    scoring_status["status"] = "stopped"
+                    break
+
             db = SessionLocal()
 
             try:
@@ -159,12 +167,26 @@ def run_automatic_scoring(batch_size: int = 5):
                     scoring_status["batches_completed"] += 1
 
                 scoring_status["remaining_unscored"] = remaining
+                total = scoring_status["total_to_process"]
+                processed = max(0, total - remaining)
+                scoring_status["progress_percent"] = (
+                    100 if total == 0
+                    else min(100, round(processed / total * 100, 1))
+                )
+                stop_requested = scoring_status["stop_requested"]
+
+            if stop_requested:
+                with scoring_lock:
+                    scoring_status["status"] = "stopped"
+                break
 
             if scored == 0 or remaining == 0:
                 break
 
         with scoring_lock:
-            scoring_status["status"] = "completed"
+            if scoring_status["status"] == "running":
+                scoring_status["status"] = "completed"
+                scoring_status["progress_percent"] = 100
 
     except Exception as error:
 
@@ -207,9 +229,12 @@ def start_automatic_scoring(
         scoring_status.update({
             "status": "running",
             "total_scored": 0,
+            "total_to_process": remaining,
             "batches_completed": 0,
             "remaining_unscored": remaining,
+            "progress_percent": 0,
             "batch_size": batch_size,
+            "stop_requested": False,
             "error": None
         })
 
@@ -234,6 +259,28 @@ def get_scoring_progress():
 
     with scoring_lock:
         return dict(scoring_status)
+
+
+# ==================================================
+# STOP AUTOMATIC SCORING
+# ==================================================
+
+@router.post("/score/stop")
+def stop_automatic_scoring():
+
+    with scoring_lock:
+        if scoring_status["status"] != "running":
+            return {
+                "status": scoring_status["status"],
+                "message": "No scoring worker is currently running."
+            }
+
+        scoring_status["stop_requested"] = True
+
+        return {
+            "status": "stop_requested",
+            "message": "The current scoring batch will finish before stopping."
+        }
 
 
 # ==================================================
