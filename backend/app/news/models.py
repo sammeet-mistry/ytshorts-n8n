@@ -42,6 +42,14 @@ class NewsArticle(Base):
     event_time_evidence: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     state: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    # Geographic classification and review audit fields.
+    geo_scope: Mapped[str] = mapped_column(String(30), default="unknown", nullable=False)
+    detected_states: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    ai_state: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    location_status: Mapped[str] = mapped_column(String(30), default="pending", nullable=False)
+    location_source: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    location_reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    location_review_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     district: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
