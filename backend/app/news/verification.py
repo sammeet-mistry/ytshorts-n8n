@@ -426,6 +426,7 @@ def analyze_news_articles(db):
 
         if credibility_passed and corroboration_signal:
             usable_count += 1
+<<<<<<< HEAD
             canonical_status = "auto_verified"
             canonical_notes = (
                 f"{credibility_reason} "
@@ -433,6 +434,10 @@ def analyze_news_articles(db):
                 "This is an automated corroboration signal, not proof of "
                 "independent reporting; syndicated coverage may share one source."
             )
+=======
+            # Basic automated credibility checks passed; this is not proof of multi-source corroboration.
+            canonical_status = "auto_verified"
+>>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
         else:
             low_credibility_count += 1
             canonical_status = "needs_more_evidence"
