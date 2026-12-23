@@ -47,8 +47,10 @@ scoring_lock = Lock()
 extraction_status = {
     "status": "idle",
     "total_extracted": 0,
+    "total_to_process": 0,
     "batches_completed": 0,
     "remaining_unextracted": None,
+    "progress_percent": 0,
     "batch_size": 2,
     "stop_requested": False,
     "error": None
@@ -530,6 +532,12 @@ def run_automatic_extraction(batch_size: int = 2):
                     extraction_status["batches_completed"] += 1
 
                 extraction_status["remaining_unextracted"] = remaining
+                total = extraction_status["total_to_process"]
+                processed = max(0, total - remaining)
+                extraction_status["progress_percent"] = (
+                    100 if total == 0
+                    else min(100, round(processed / total * 100, 1))
+                )
 
                 stop_requested = extraction_status["stop_requested"]
 
@@ -541,6 +549,7 @@ def run_automatic_extraction(batch_size: int = 2):
             if extracted == 0 or remaining == 0:
                 with extraction_lock:
                     extraction_status["status"] = "completed"
+                    extraction_status["progress_percent"] = 100
                 break
 
     except Exception as error:
@@ -585,8 +594,10 @@ def start_automatic_extraction(
         extraction_status.update({
             "status": "running",
             "total_extracted": 0,
+            "total_to_process": remaining,
             "batches_completed": 0,
             "remaining_unextracted": remaining,
+            "progress_percent": 0,
             "batch_size": batch_size,
             "stop_requested": False,
             "error": None
