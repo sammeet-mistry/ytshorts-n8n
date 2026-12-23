@@ -164,6 +164,12 @@ export const generateScripts = (episodeId) =>
     method: "POST",
   });
 
+export const generateScriptsBatch = (episodeIds) =>
+  request("/scripts/generate-batch", {
+    method: "POST",
+    body: JSON.stringify({ episode_ids: episodeIds }),
+  });
+
 export const saveScript = (scriptId, scriptText) =>
   request(`/scripts/${scriptId}`, {
     method: "PUT",
