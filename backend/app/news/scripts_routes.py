@@ -11,7 +11,7 @@ router = APIRouter(prefix="/scripts", tags=["Script Studio"])
 
 
 class ScriptUpdate(BaseModel):
-    script_text: str = Field(min_length=20, max_length=20000)
+    script_text: str = Field(min_length=20, max_length=4000)
 
 
 class BatchScriptGenerationRequest(BaseModel):
@@ -44,6 +44,11 @@ def build_script_prompt(article, position, total_stories, episode_context):
     """
     Create one short story segment for a single five-story episode video.
     """
+    slot_start = (position - 1) * 24
+    slot_end = position * 24
+    start_time = f"{slot_start // 60}:{slot_start % 60:02d}"
+    end_time = f"{slot_end // 60}:{slot_end % 60:02d}"
+
     return f"""
 /no_think
 You write scripts for Publicnewsbrief.com, a professional Indian news
@@ -54,17 +59,16 @@ same video, NOT a separate 120-second video.
 EPISODE ORDER
 {episode_context}
 
-LENGTH
-- Full video: about 120 seconds.
-- Each story gets a 24-second slot; five slots make one 120-second video.
-- Write about 45–50 spoken words for this story. Do not pad.
-- Slot times: story 1 0:00–0:24; story 2 0:24–0:48;
-  story 3 0:48–1:12; story 4 1:12–1:36;
-  story 5 1:36–2:00.
-- Story 1 opens the video naturally. Story 5 closes it.
-- Stories 2–4 move straight into the next story.
-- Do not add a separate intro or outro to every story.
-- Keep each segment distinct; do not repeat facts from other stories.
+LENGTH AND TIMING
+- Full video: exactly about 120 seconds.
+- This story's slot: {start_time}–{end_time}.
+- Write only 45–50 spoken words. Do not pad.
+- Story 1 opens the video. Story 5 closes it.
+- Stories 2–4 move directly between stories.
+- No separate intro or outro for each story.
+- Do not repeat facts from other stories.
+- Every visual timestamp must fall inside this story's slot.
+- Use 2 or 3 visual beats; do not create timestamps outside the slot.
 
 VOICE
 - Clear, calm, confident national news presenter.
@@ -84,7 +88,7 @@ FACTS
 - If location is unclear, say so and use an India/state overview.
 - Attribute allegations and claims to the named source.
 - A seizure or arrest does not prove guilt or a fall in crime.
-- Avoid praise, hype, political views and claims not supported by facts.
+- Avoid praise, hype, political views and unsupported claims.
 - If facts are too thin, write a shorter segment and flag the gap.
 
 VISUALS
@@ -94,31 +98,28 @@ VISUALS
 - Use maps, labels, timelines and clean data graphics.
 - Mark visuals as source material or illustrative. Never fake news footage.
 - On-screen text: short, readable, no long sentences.
-- End this segment with a smooth visual transition to the next story,
-  except story 5, which gets the video close.
+- End with a smooth transition to the next story, except story 5,
+  which closes the video.
 
 RETURN ONLY THIS FORMAT
 
 STORY {position} OF {total_stories}
 HEADLINE: One factual headline, max 10 words.
 LOCATION: Scope; state; city/district if known; map treatment.
-VOICEOVER: 40–50 words. Only words to be spoken.
+VOICEOVER: 45–50 words. Only words to be spoken.
 VOICE DIRECTION: Presenter tone; pace; pause/emphasis; name
 pronunciation notes. Not spoken aloud.
-VISUAL PLAN: 2–3 short beats with time, map/graphic, camera move,
-on-screen text and transition. Times must fit this 20–23 second slot.
+VISUAL PLAN: 2–3 short beats with timestamps inside {start_time}–{end_time},
+map/graphic, camera move, on-screen text and transition.
 SOURCE: Publisher and URL.
 EDITOR FLAG: Missing or uncertain facts; write "None" if no material gap.
 
 FINAL CHECK
-- This is one of five segments in one 120-second episode video.
-- No separate 120-second script.
-- No repeated episode intro/outro.
-- Voiceover is about 45–50 words unless the source cannot support it.
-- Use the exact 24-second slot assigned to this story.
-- Visual beats fit the slot.
-- All five stories together cover about 120 seconds.
+- This is one segment in one five-story, 120-second episode.
 - Return this segment once only.
+- Voiceover is 45–50 words unless the source cannot support it.
+- Do not exceed the assigned time slot.
+- Do not add commentary, analysis or extra sections.
 
 ARTICLE
 Title: {article.title}
@@ -162,7 +163,6 @@ def get_scripts(episode_id: int, db: Session = Depends(get_database)):
         "total": len(scripts),
         "scripts": [serialize(item) for item in scripts],
     }
-
 
 
 @router.post("/generate-batch")
@@ -233,6 +233,11 @@ def generate_scripts(
 
     generated = []
     failures = []
+    episode_context = "\n".join(
+        f"{story_index}. {story.article.title} | "
+        f"{story.article.state or 'Location unknown'}"
+        for story_index, story in enumerate(stories, start=1)
+    )
 
     # Commit each story independently. A failure on story 4 must not roll
     # back scripts already generated and saved for stories 1-3.
@@ -249,28 +254,27 @@ def generate_scripts(
                 .first()
             )
 
-            # By default, preserve completed/edited scripts and only generate
-            # missing ones. Set force=true when an editor intentionally wants
-            # to regenerate every selected story.
+            # Preserve completed/edited scripts unless force=true.
             if existing and not force and existing.status in {"generated", "edited"}:
                 generated.append(serialize(existing))
                 continue
 
-            episode_context = "\\n".join(
-                f"{story_index}. {story.article.title} | "
-                f"{story.article.state or 'Location unknown'}"
-                for story_index, story in enumerate(stories, start=1)
-            )
             prompt = build_script_prompt(
                 article,
                 position,
                 len(stories),
                 episode_context,
             )
-            script_text = (generate_response(prompt) or "").strip() 
-            
+            script_text = (generate_response(prompt, num_predict=600) or "").strip()
+
             if not script_text:
                 raise RuntimeError("AI returned an empty script.")
+
+            if len(script_text) > 4000:
+                raise RuntimeError(
+                    f"AI response was too long ({len(script_text)} characters); "
+                    "the script was not saved. Retry generation."
+                )
 
             if existing:
                 existing.script_text = script_text
