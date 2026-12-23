@@ -4,7 +4,7 @@ import {
   Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUp, BarChart3,
   CheckCircle2, ChevronRight, Clock3, Database, FileCheck2,
   Globe2, LayoutDashboard, LoaderCircle, Menu, Newspaper,
-  Play, RefreshCw, Search, Settings, ShieldCheck, Sparkles,
+  Play, RefreshCw, Search, Settings, ShieldCheck, Sparkles, MapPinned,
   SquareStop, Video, X
 } from "lucide-react";
 
@@ -21,12 +21,14 @@ import "./App.css";
 import NewsroomCleanup from "./NewsroomCleanup";
 import ScriptStudio from "./ScriptStudio";
 import EpisodeManagement from "./EpisodeManagement";
+import LocationReview from "./LocationReview";
 
 const navigation = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "newsroom", label: "Newsroom", icon: Newspaper },
   { id: "trending", label: "Trending intelligence", icon: Activity },
   { id: "verification", label: "Verification", icon: ShieldCheck },
+  { id: "locations", label: "Location intelligence", icon: MapPinned },
   { id: "selection", label: "Story selection", icon: FileCheck2 },
   { id: "episodes", label: "Episode management", icon: Database },
   { id: "studio", label: "Video studio", icon: Video },
@@ -1069,6 +1071,7 @@ export default function App() {
             </>
           )}
 
+          {activeTab === "locations" && <LocationReview />}
           {activeTab === "studio" && <ScriptStudio />}
 
           {activeTab === "episodes" && <EpisodeManagement onOpenStudio={(id) => {
