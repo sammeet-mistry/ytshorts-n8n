@@ -91,7 +91,7 @@ class Episode(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     edition_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     title: Mapped[str] = mapped_column(
-        String(200), default="India in 5 Stories", nullable=False
+        String(200), default="Publicnewsbrief.com", nullable=False
     )
     status: Mapped[str] = mapped_column(
         String(30), default="draft", nullable=False
