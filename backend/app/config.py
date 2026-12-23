@@ -2,7 +2,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    APP_NAME: str = "India in 5 Stories"
+    APP_NAME: str = "publicnewsbrief.com"
     DATABASE_URL: str = "sqlite:///./india5.db"
 
     OLLAMA_URL: str = "http://127.0.0.1:11434"
