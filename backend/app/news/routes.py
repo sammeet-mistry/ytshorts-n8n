@@ -170,7 +170,7 @@ def run_automatic_scoring(batch_size: int = 5):
 
                 scoring_status["remaining_unscored"] = remaining
                 total = scoring_status["total_to_process"]
-                processed = max(0, total - remaining)
+                processed = scoring_status["total_scored"]
                 scoring_status["progress_percent"] = (
                     100 if total == 0
                     else min(100, round(processed / total * 100, 1))
@@ -533,7 +533,7 @@ def run_automatic_extraction(batch_size: int = 2):
 
                 extraction_status["remaining_unextracted"] = remaining
                 total = extraction_status["total_to_process"]
-                processed = max(0, total - remaining)
+                processed = extraction_status["total_extracted"]
                 extraction_status["progress_percent"] = (
                     100 if total == 0
                     else min(100, round(processed / total * 100, 1))
