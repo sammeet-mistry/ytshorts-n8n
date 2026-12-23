@@ -21,7 +21,7 @@ app.include_router(ai_router)
 def home():
     return {
         "application": settings.APP_NAME,
-        "message": "Welcome to India in 5 Stories",
+        "message": "Welcome to Publicnewsbrief.com",
         "status": "running"
     }
 
