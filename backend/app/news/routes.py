@@ -223,6 +223,17 @@ def start_automatic_scoring(
         )
 
         if remaining == 0:
+            scoring_status.update({
+                "status": "completed",
+                "total_scored": 0,
+                "total_to_process": 0,
+                "batches_completed": 0,
+                "remaining_unscored": 0,
+                "progress_percent": 100,
+                "batch_size": batch_size,
+                "stop_requested": False,
+                "error": None
+            })
             return {
                 "status": "completed",
                 "remaining_unscored": 0
@@ -296,6 +307,13 @@ def score_news(
 ):
 
     try:
+        with scoring_lock:
+            if scoring_status["status"] == "running":
+                raise HTTPException(
+                    status_code=409,
+                    detail="Automatic scoring is already running."
+                )
+
         result = process_scoring_batch(db, batch_size)
 
         return {
@@ -304,6 +322,9 @@ def score_news(
             "remaining_unscored": result["remaining_unscored"],
             "batch_size": batch_size
         }
+
+    except HTTPException:
+        raise
 
     except Exception as error:
 
