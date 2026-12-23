@@ -173,9 +173,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    refreshData();
+    const initialTimer = setTimeout(refreshData, 0);
     const timer = setInterval(refreshData, 5000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(timer);
+    };
   }, [refreshData]);
 
   async function runAction(name, action, successMessage) {
@@ -564,18 +567,6 @@ function TopNewsList({ articles }) {
           <div className="score-pill">{article.importance_score ?? "—"}<small>/100</small></div>
         </div>
       ))}
-    </div>
-  );
-}
-
-function ComingSoon({ icon: Icon, title, description }) {
-  return (
-    <div className="coming-soon panel">
-      <div className="coming-icon"><Icon size={30} /></div>
-      <div className="eyebrow">NEXT PRODUCTION MODULE</div>
-      <h2>{title}</h2>
-      <p>{description}</p>
-      <span className="coming-label"><Clock3 size={14} /> Under development</span>
     </div>
   );
 }
