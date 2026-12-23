@@ -31,6 +31,8 @@ export const getTopNews = () => request("/news/top?limit=20");
 
 export const getScoringProgress = () => request("/news/score/progress");
 export const getExtractionProgress = () => request("/news/extract/progress");
+export const stopScoring = () =>
+  request("/news/score/stop", { method: "POST" });
 
 export const getEventGroups = () => request("/verification/groups");
 export const getCandidates = () => request("/verification/candidates");
