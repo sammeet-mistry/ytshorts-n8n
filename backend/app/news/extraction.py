@@ -668,12 +668,15 @@ Return ONLY this JSON structure:
 
             except Exception as error:
 
-                print(
+                message = (
                     "Extraction failed for "
                     f"{article.get('title', 'unknown article')}: {error}"
                 )
+                print(message)
 
-                raw_results.append({})
+                # Do not turn a failed model request into an apparently
+                # successful empty extraction. Leave the batch retryable.
+                raise RuntimeError(message) from error
 
     # Validate and return.
     final_results = []
