@@ -1440,7 +1440,7 @@ summary {
 ========================================================= */
 
 :root {
-  --ink: #202820;
+  --ink: #ffffff;
   --muted: #737d73;
   --line: #e1e6df;
   --surface: #ffffff;
@@ -1808,7 +1808,7 @@ body,
 .main-area,
 .page-content {
   background: #fafafa !important;
-  color: #202020 !important;
+  color: #ffffff !important;
 }
 
 /* Sidebar */
@@ -1996,11 +1996,11 @@ a:focus-visible {
 }
 .alert-success svg { color: #e3120b !important; }
 
-/* Typography preference: use black text throughout the red/white theme. */
+/* Default typography: black throughout the website */
 body, #root, .app-shell,
-h1, h2, h3, h4, h5, h6, p, span, label, small, strong, em, b,
-a, button, input, textarea, select, option, th, td, li, summary,
-.sidebar, .sidebar *,
+h1, h2, h3, h4, h5, h6, p, span, label, small,
+strong, em, b, a, button, input, textarea, select,
+option, th, td, li, summary,
 .topbar, .topbar *,
 .page-content, .page-content *,
 .panel, .panel *,
@@ -2011,12 +2011,21 @@ a, button, input, textarea, select, option, th, td, li, summary,
 .alert, .alert *,
 .notice-panel, .notice-panel *,
 .status, .status *,
-.breadcrumb, .breadcrumb *,
-.brand, .brand *,
-.nav-item, .nav-item *,
-.edition-card, .edition-card *,
-.sidebar-footer {
+.breadcrumb, .breadcrumb * {
   color: #000000 !important;
+}
+
+/* Sidebar: white text and icons only */
+.sidebar,
+.sidebar *,
+.sidebar .nav-item,
+.sidebar .nav-item *,
+.sidebar .brand,
+.sidebar .brand *,
+.sidebar .edition-card,
+.sidebar .edition-card *,
+.sidebar .sidebar-footer {
+  color: #ffffff !important;
 }
 
 /* Keep all text black on red primary actions as requested. */
