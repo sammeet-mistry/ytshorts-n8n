@@ -1,2 +1,11 @@
 /india5.db
 /india5.db.before-pnb-work
+# Python virtual environments
+.venv/
+.venv-*/
+venv/
+backend/.venv/
+
+# Python cache
+__pycache__/
+*.pyc
