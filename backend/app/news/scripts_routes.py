@@ -1,3 +1,8 @@
+import json
+import re
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlparse
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -8,6 +13,45 @@ from app.ai.service import generate_response
 
 
 router = APIRouter(prefix="/scripts", tags=["Script Studio"])
+
+INDIAN_STATES = {
+    "andhra pradesh", "arunachal pradesh", "assam", "bihar",
+    "chhattisgarh", "goa", "gujarat", "haryana", "himachal pradesh",
+    "jharkhand", "karnataka", "kerala", "madhya pradesh", "maharashtra",
+    "manipur", "meghalaya", "mizoram", "nagaland", "odisha", "punjab",
+    "rajasthan", "sikkim", "tamil nadu", "telangana", "tripura",
+    "uttar pradesh", "uttarakhand", "west bengal",
+}
+STATE_ALIASES = {"orissa": "odisha", "uttaranchal": "uttarakhand"}
+MEANINGFUL_UPDATES = {"true", "yes", "meaningful", "significant", "updated", "confirmed"}
+SCRIPT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "headline": {"type": "string"},
+        "location": {"type": "string"},
+        "voiceover": {"type": "string"},
+        "voice_direction": {"type": "string"},
+        "visual_plan": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 3,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "time": {"type": "string"},
+                    "visual": {"type": "string"},
+                    "on_screen_text": {"type": "string"},
+                },
+                "required": ["time", "visual", "on_screen_text"],
+            },
+        },
+        "editor_flag": {"type": "string"},
+    },
+    "required": [
+        "headline", "location", "voiceover", "voice_direction",
+        "visual_plan", "editor_flag",
+    ],
+}
 
 
 class ScriptUpdate(BaseModel):
@@ -33,17 +77,92 @@ def serialize(script):
         "script_text": script.script_text,
         "status": script.status,
         "saved": True,
-        "updated_at": (
-            script.updated_at.isoformat()
-            if script.updated_at else None
-        ),
+        "updated_at": script.updated_at.isoformat() if script.updated_at else None,
     }
 
 
+def normalize_state(value):
+    if not value:
+        return None
+    state = " ".join(str(value).strip().casefold().split())
+    state = STATE_ALIASES.get(state, state)
+    return state if state in INDIAN_STATES else None
+
+
+def resolve_article_state(article):
+    """Use an extracted state first; only infer from explicit article text/URL."""
+    state = normalize_state(article.state) or normalize_state(getattr(article, "ai_state", None))
+    if state:
+        return state.title()
+
+    text = " ".join([
+        str(article.title or ""),
+        str(article.summary or ""),
+        str(article.url or ""),
+        str(getattr(article, "event_description", "") or ""),
+    ]).casefold()
+
+    for candidate in sorted(INDIAN_STATES, key=len, reverse=True):
+        if re.search(r"(?<![a-z])" + re.escape(candidate) + r"(?![a-z])", text):
+            return candidate.title()
+    return None
+
+
+def normalize_datetime(value):
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def editorial_eligibility(stories):
+    """Fail closed before generation if the five-story episode is not publishable."""
+    problems = []
+    used_states = {}
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    cutoff = now - timedelta(hours=24)
+
+    for position, item in enumerate(stories, start=1):
+        article = item.article
+        prefix = f"Story {position} (article {article.id})"
+
+        state = resolve_article_state(article)
+        if not state:
+            problems.append(f"{prefix}: no defensible Indian state; foreign/national/unknown locations cannot occupy a state slot.")
+        else:
+            key = state.casefold()
+            if key in used_states:
+                problems.append(f"{prefix}: duplicate state {state}; already used by story {used_states[key]}.")
+            else:
+                used_states[key] = position
+
+        if article.duplicate_of_id is not None:
+            problems.append(f"{prefix}: article is marked as a duplicate.")
+
+        if article.event_date and article.event_date < (now.date() - timedelta(days=1)):
+            meaningful = str(article.meaningful_update or "").strip().casefold() in MEANINGFUL_UPDATES
+            latest_update = normalize_datetime(article.latest_update_at)
+            if not meaningful or latest_update is None or latest_update < cutoff:
+                problems.append(
+                    f"{prefix}: event date {article.event_date.isoformat()} is older than 24 hours without a recent confirmed meaningful update."
+                )
+
+        published = normalize_datetime(article.published_at)
+        updated = normalize_datetime(article.latest_update_at)
+        timestamps = [value for value in (published, updated) if value is not None]
+        if not timestamps or max(timestamps) < cutoff:
+            problems.append(f"{prefix}: no publication/update timestamp within the last 24 hours.")
+
+        parsed = urlparse(article.url or "")
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            problems.append(f"{prefix}: source URL is missing or invalid.")
+
+    return problems
+
+
 def build_script_prompt(article, position, total_stories, episode_context):
-    """
-    Create one short story segment for a single five-story episode video.
-    """
     slot_start = (position - 1) * 24
     slot_end = position * 24
     start_time = f"{slot_start // 60}:{slot_start % 60:02d}"
@@ -51,97 +170,109 @@ def build_script_prompt(article, position, total_stories, episode_context):
 
     return f"""
 /no_think
-You write scripts for Publicnewsbrief.com, a professional Indian news
-video. ONE episode = ONE video containing FIVE stories. This prompt
-writes only story {position} of {total_stories}. It is one part of the
-same video, NOT a separate 120-second video.
+Create ONE factual news segment for Publicnewsbrief.com.
+This is story {position} of {total_stories} in ONE 120-second video.
+Its exclusive time slot is {start_time} to {end_time}.
 
-EPISODE ORDER
+OTHER STORIES IN THIS EPISODE (do not repeat their facts):
 {episode_context}
 
-LENGTH AND TIMING
-- Full video: exactly about 120 seconds.
-- This story's slot: {start_time}–{end_time}.
-- Write only 45–50 spoken words. Do not pad.
-- Story 1 opens the video. Story 5 closes it.
-- Stories 2–4 move directly between stories.
-- No separate intro or outro for each story.
-- Do not repeat facts from other stories.
-- Every visual timestamp must fall inside this story's slot.
-- Use 2 or 3 visual beats; do not create timestamps outside the slot.
+STRICT REQUIREMENTS:
+- Return only JSON matching the supplied schema.
+- Headline: concise, factual, maximum 10 words.
+- Voiceover: 42 to 50 spoken words. Aim for 46-48.
+- Use only the article information below. Do not browse or invent facts.
+- Do not treat publisher location as event location.
+- Use only the supplied confirmed state. Never substitute India, a neighbouring state, or the publisher's city.
+- Keep city/district unknown if not explicitly supported.
+- Attribute allegations and claims to the source.
+- No invented dates, quotes, figures, causes, outcomes or coordinates.
+- Include exactly 2 or 3 visual beats. Each time must be inside {start_time}-{end_time}.
+- Use simple readable on-screen text. No fake footage or precise pins.
+- Story 1 opens the video; story 5 closes it. No separate intro/outro.
+- Do not write source URL in the JSON; backend adds the verified URL from the database.
+- If source facts are insufficient for 42 words, write the supported shorter voiceover and clearly explain the gap in editor_flag.
 
-VOICE
-- Clear, calm, confident national news presenter.
-- Natural spoken English; short, simple sentences.
-- Steady pace, brief pauses after key facts.
-- Serious when needed, never dramatic or promotional.
-- Say Indian names and places clearly. Flag uncertain pronunciation.
-- Write numbers and acronyms so a voice generator can read them.
-- No stage directions inside the spoken words.
-
-FACTS
-- Use only the article data below. No web access.
-- Never invent facts, dates, names, quotes, numbers, causes or outcomes.
-- Separate event date from publication date.
-- Use the event location, not the publisher's location.
-- Never guess a city, district, incident point or coordinates.
-- If location is unclear, say so and use an India/state overview.
-- Attribute allegations and claims to the named source.
-- A seizure or arrest does not prove guilt or a fall in crime.
-- Avoid praise, hype, political views and unsupported claims.
-- If facts are too thin, write a shorter segment and flag the gap.
-
-VISUALS
-- Vertical 9:16; use the existing Publicnewsbrief.com HTML template.
-- Use the supplied state name as the map key; the template handles maps.
-- No invented coordinates or precise pins.
-- Use maps, labels, timelines and clean data graphics.
-- Mark visuals as source material or illustrative. Never fake news footage.
-- On-screen text: short, readable, no long sentences.
-- End with a smooth transition to the next story, except story 5,
-  which closes the video.
-
-RETURN ONLY THIS FORMAT
-
-STORY {position} OF {total_stories}
-HEADLINE: One factual headline, max 10 words.
-LOCATION: Scope; state; city/district if known; map treatment.
-VOICEOVER: 45–50 words. Only words to be spoken.
-VOICE DIRECTION: Presenter tone; pace; pause/emphasis; name
-pronunciation notes. Not spoken aloud.
-VISUAL PLAN: 2–3 short beats with timestamps inside {start_time}–{end_time},
-map/graphic, camera move, on-screen text and transition.
-SOURCE: Publisher and URL.
-EDITOR FLAG: Missing or uncertain facts; write "None" if no material gap.
-
-FINAL CHECK
-- This is one segment in one five-story, 120-second episode.
-- Return this segment once only.
-- Voiceover is 45–50 words unless the source cannot support it.
-- Do not exceed the assigned time slot.
-- Do not add commentary, analysis or extra sections.
-
-ARTICLE
+ARTICLE FACTS:
 Title: {article.title}
 Summary: {article.summary or "Not supplied"}
-Event: {article.event_description or "Not supplied"}
-Scope: {getattr(article, "geo_scope", None) or "Not supplied"}
-AI state: {getattr(article, "ai_state", None) or "Not supplied"}
-State: {article.state or "Unknown"}
+Event description: {article.event_description or "Not supplied"}
+Confirmed state: {resolve_article_state(article) or "Unknown"}
 City: {article.city or "Unknown"}
-District: {getattr(article, "district", None) or "Not supplied"}
-Category: {article.category or "Not supplied"}
-Event date: {getattr(article, "event_date", None) or "Not supplied"}
-Date evidence: {getattr(article, "event_date_evidence", None) or "Not supplied"}
-Published: {article.published_at or "Not supplied"}
-Updated: {article.latest_update_at or "Not supplied"}
+District: {getattr(article, "district", None) or "Unknown"}
+Event date: {getattr(article, "event_date", None) or "Unknown"}
+Published: {article.published_at or "Unknown"}
+Latest update: {article.latest_update_at or "Unknown"}
 Publisher: {article.source or "Unknown"}
-URL: {article.url or "Not supplied"}
-Importance: {article.importance_score if article.importance_score is not None else "Not scored"}/100
-Verification: {article.verification_status or "Not checked"}
-Verification notes: {article.verification_notes or "Not supplied"}
-Other sources: {article.corroborating_sources or "Not supplied"}
+Verified source URL: {article.url or "Unknown"}
+Verification status: {article.verification_status or "Unknown"}
+Verification notes: {article.verification_notes or "None"}
+Corroborating sources: {article.corroborating_sources or "None"}
 """.strip()
+
+
+def parse_and_validate_script(raw, article, position):
+    if not raw or not raw.strip():
+        raise RuntimeError("AI returned an empty response.")
+
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"AI response was not valid JSON: {error.msg}") from error
+
+    if not isinstance(data, dict):
+        raise RuntimeError("AI response must be a JSON object.")
+
+    required = ("headline", "location", "voiceover", "voice_direction", "visual_plan", "editor_flag")
+    missing = [key for key in required if not data.get(key)]
+    if missing:
+        raise RuntimeError("AI response is missing: " + ", ".join(missing))
+
+    headline = str(data["headline"]).strip()
+    voiceover = str(data["voiceover"]).strip()
+    words = re.findall(r"\b[\w’'-]+\b", voiceover)
+    if len(headline.split()) > 10:
+        raise RuntimeError("Headline exceeds 10 words.")
+    if len(words) < 42 or len(words) > 50:
+        raise RuntimeError(f"Voiceover has {len(words)} words; required range is 42-50.")
+
+    visuals = data["visual_plan"]
+    if not isinstance(visuals, list) or len(visuals) not in (2, 3):
+        raise RuntimeError("Visual plan must contain exactly 2 or 3 beats.")
+
+    slot_start = (position - 1) * 24
+    slot_end = position * 24
+    for beat in visuals:
+        timestamp = str(beat.get("time", "")).strip()
+        match = re.fullmatch(r"(\d{1,2}):(\d{2})", timestamp)
+        if not match:
+            raise RuntimeError(f"Invalid visual timestamp: {timestamp or '(blank)'}")
+        seconds = int(match.group(1)) * 60 + int(match.group(2))
+        if not slot_start <= seconds <= slot_end:
+            raise RuntimeError(f"Visual timestamp {timestamp} falls outside this story's {slot_start // 60}:{slot_start % 60:02d}-{slot_end // 60}:{slot_end % 60:02d} slot.")
+        if not beat.get("visual") or not beat.get("on_screen_text"):
+            raise RuntimeError("Every visual beat needs a visual and on-screen text.")
+
+    state = resolve_article_state(article) or "Location unconfirmed"
+    location = str(data["location"]).strip()
+    # Do not let the model invent a different state or claim a precise location.
+    if state != "Location unconfirmed" and state.casefold() not in location.casefold():
+        location = f"{state}; city/district not confirmed unless stated in source."
+
+    visual_text = "\n".join(
+        f"{beat['time']} — {beat['visual']} | On-screen: {beat['on_screen_text']}"
+        for beat in visuals
+    )
+    return (
+        f"STORY {position} OF 5\n"
+        f"HEADLINE: {headline}\n"
+        f"LOCATION: {location}\n"
+        f"VOICEOVER: {voiceover}\n"
+        f"VOICE DIRECTION: {str(data['voice_direction']).strip()}\n"
+        f"VISUAL PLAN:\n{visual_text}\n"
+        f"SOURCE: {article.source or 'Source'} | {article.url}\n"
+        f"EDITOR FLAG: {str(data['editor_flag']).strip()}"
+    )
 
 
 @router.get("/{episode_id}")
@@ -149,14 +280,12 @@ def get_scripts(episode_id: int, db: Session = Depends(get_database)):
     episode = db.query(Episode).filter(Episode.id == episode_id).first()
     if not episode:
         raise HTTPException(status_code=404, detail="Episode not found.")
-
     scripts = (
         db.query(StoryScript)
         .filter(StoryScript.episode_id == episode_id)
         .order_by(StoryScript.id)
         .all()
     )
-
     return {
         "episode_id": episode_id,
         "episode_status": episode.status,
@@ -205,12 +334,8 @@ def generate_scripts(
     episode = db.query(Episode).filter(Episode.id == episode_id).first()
     if not episode:
         raise HTTPException(status_code=404, detail="Episode not found.")
-
     if episode.status != "ready":
-        raise HTTPException(
-            status_code=400,
-            detail="Approve the episode before generating scripts.",
-        )
+        raise HTTPException(status_code=400, detail="Approve the episode before generating scripts.")
 
     stories = (
         db.query(EpisodeStory)
@@ -218,32 +343,33 @@ def generate_scripts(
         .order_by(EpisodeStory.position)
         .all()
     )
-
-    if not stories:
-        raise HTTPException(
-            status_code=400,
-            detail="This episode has no selected stories.",
-        )
-
     if len(stories) != 5:
         raise HTTPException(
             status_code=400,
             detail=f"An episode video must contain exactly 5 stories. This episode has {len(stories)}.",
         )
 
+    editorial_problems = editorial_eligibility(stories)
+    if editorial_problems:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Episode failed editorial preflight. No scripts were generated or overwritten.",
+                "episode_id": episode_id,
+                "problems": editorial_problems,
+                "next_step": "Replace the flagged stories with fresh, verified stories from five different Indian states, then approve the episode.",
+            },
+        )
+
+    episode_context = "\n".join(
+        f"{index}. {item.article.title} | {resolve_article_state(item.article)}"
+        for index, item in enumerate(stories, start=1)
+    )
     generated = []
     failures = []
-    episode_context = "\n".join(
-        f"{story_index}. {story.article.title} | "
-        f"{story.article.state or 'Location unknown'}"
-        for story_index, story in enumerate(stories, start=1)
-    )
 
-    # Commit each story independently. A failure on story 4 must not roll
-    # back scripts already generated and saved for stories 1-3.
     for position, item in enumerate(stories, start=1):
         article = item.article
-
         try:
             existing = (
                 db.query(StoryScript)
@@ -253,28 +379,37 @@ def generate_scripts(
                 )
                 .first()
             )
-
-            # Preserve completed/edited scripts unless force=true.
             if existing and not force and existing.status in {"generated", "edited"}:
-                generated.append(serialize(existing))
-                continue
+                # Existing scripts are returned only if they pass the same quality checks.
+                try:
+                    validate_saved_script(existing.script_text, position)
+                    generated.append(serialize(existing))
+                    continue
+                except RuntimeError:
+                    pass
 
-            prompt = build_script_prompt(
-                article,
-                position,
-                len(stories),
-                episode_context,
-            )
-            script_text = (generate_response(prompt, num_predict=600) or "").strip()
+            prompt = build_script_prompt(article, position, 5, episode_context)
+            last_error = None
+            script_text = None
 
-            if not script_text:
-                raise RuntimeError("AI returned an empty script.")
+            # One automatic retry for empty, malformed, or incomplete output.
+            for attempt in range(2):
+                try:
+                    raw = generate_response(
+                        prompt,
+                        num_predict=900,
+                        output_format=SCRIPT_SCHEMA,
+                    )
+                    script_text = parse_and_validate_script(raw, article, position)
+                    break
+                except Exception as error:
+                    last_error = error
+
+            if script_text is None:
+                raise RuntimeError(str(last_error or "Script generation failed."))
 
             if len(script_text) > 4000:
-                raise RuntimeError(
-                    f"AI response was too long ({len(script_text)} characters); "
-                    "the script was not saved. Retry generation."
-                )
+                raise RuntimeError("Validated script exceeded the 4,000-character storage limit.")
 
             if existing:
                 existing.script_text = script_text
@@ -305,29 +440,34 @@ def generate_scripts(
     if failures:
         return {
             "status": "partial" if generated else "failed",
-            "message": (
-                f"Saved {len(generated)} script(s); "
-                f"{len(failures)} story/stories need retry."
-            ),
+            "message": f"Saved {len(generated)} valid script(s); {len(failures)} need retry.",
             "episode_id": episode_id,
-            "total_stories": len(stories),
+            "total_stories": 5,
             "generated_count": len(generated),
             "failed_count": len(failures),
             "generated_scripts": generated,
             "failures": failures,
-            "retry_note": (
-                "Run generation again to retry failed stories. "
-                "Previously saved scripts remain in the database."
-            ),
         }
 
     return {
         "status": "success",
-        "message": f"Confirmed {len(generated)} saved scripts.",
+        "message": "All five scripts passed validation and were saved.",
         "episode_id": episode_id,
         "total": len(generated),
         "scripts": generated,
     }
+
+
+def validate_saved_script(script_text, position):
+    match = re.search(r"VOICEOVER:\s*(.*?)(?=\nVOICE DIRECTION:)", script_text, re.DOTALL)
+    if not match:
+        raise RuntimeError("Saved script has no complete VOICEOVER section.")
+    words = re.findall(r"\b[\w’'-]+\b", match.group(1))
+    if not 42 <= len(words) <= 50:
+        raise RuntimeError(f"Saved voiceover has {len(words)} words; expected 42-50.")
+    if f"STORY {position} OF 5" not in script_text:
+        raise RuntimeError("Saved script has the wrong story position.")
+    return True
 
 
 @router.put("/{script_id}")
@@ -337,16 +477,12 @@ def update_script(
     db: Session = Depends(get_database),
 ):
     script = db.query(StoryScript).filter(StoryScript.id == script_id).first()
-
     if not script:
         raise HTTPException(status_code=404, detail="Script not found.")
-
     script.script_text = request.script_text.strip()
     script.status = "edited"
-
     db.commit()
     db.refresh(script)
-
     return {
         "message": "Script saved and confirmed by the database.",
         "saved": True,
