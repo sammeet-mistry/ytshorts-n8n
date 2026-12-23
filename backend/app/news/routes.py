@@ -616,6 +616,17 @@ def start_automatic_extraction(
         )
 
         if remaining == 0:
+            extraction_status.update({
+                "status": "completed",
+                "total_extracted": 0,
+                "total_to_process": 0,
+                "batches_completed": 0,
+                "remaining_unextracted": 0,
+                "progress_percent": 100,
+                "batch_size": batch_size,
+                "stop_requested": False,
+                "error": None
+            })
             return {
                 "status": "completed",
                 "message": "All articles have already been extracted.",
