@@ -177,3 +177,7 @@ export const saveScript = (scriptId, scriptText) =>
       script_text: scriptText,
     }),
   });
+
+
+export const deleteEpisode = (episodeId) =>
+  request(`/selection/episodes/${episodeId}`, { method: "DELETE" });
