@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 
 from app.database import get_database, SessionLocal
-from app.news.models import NewsArticle, EpisodeStory
+from app.news.models import NewsArticle, EpisodeStory, StoryScript
 from app.news.collector import collect_all_news
 from app.news.scoring import score_articles_batch
 from app.news.extraction import extract_article_batch
