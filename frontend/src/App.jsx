@@ -13,7 +13,7 @@ import {
   getScoringProgress, getExtractionProgress, getTopNews,
   collectNews, startScoring, startExtraction, analyzeEvents,
   stopExtraction, getSelectionCandidates, saveEpisodeDraft,
-  approveEpisode, getScripts, generateScripts, saveScript,
+  approveEpisode, getScripts, generateScripts, generateScriptsBatch, saveScript,
   getEpisode, getEpisodes, generateEpisode, getTrendingArticles, getArticleAnalytics,
   searchNews
 } from "./services/api";
@@ -1169,363 +1169,141 @@ function SelectionWorkspace({ onOpenStudio }) {
   const [items, setItems] = useState([]);
   const [selected, setSelected] = useState([]);
   const [episode, setEpisode] = useState(null);
+  const [episodes, setEpisodes] = useState([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
     try {
-      const data = await getSelectionCandidates();
-      setItems(data.candidates || []);
-    } catch (e) {
-      setError(e.message);
-    }
+      const [candidateData, episodeData] = await Promise.all([getSelectionCandidates(), getEpisodes()]);
+      setItems(candidateData.candidates || []);
+      setEpisodes(episodeData || []);
+    } catch (e) { setError(e.message); }
   }, []);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  useEffect(() => { refresh(); }, [refresh]);
 
-  const toggle = (item) => {
-    setSelected((current) =>
-      current.includes(item.id)
-        ? current.filter((id) => id !== item.id)
-        : current.length < 5
-          ? [...current, item.id]
-          : current
-    );
-  };
+  const toggle = (item) => setSelected((current) =>
+    current.includes(item.id) ? current.filter((id) => id !== item.id)
+      : current.length < 5 ? [...current, item.id] : current
+  );
 
   const createDraft = async () => {
-    setBusy(true);
-    setError("");
-    setMessage("");
-
+    setBusy(true); setError(""); setMessage("");
     try {
       const result = await saveEpisodeDraft(selected);
-      setEpisode(result.episode);
-      setMessage(result.message);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
+      setEpisode(result.episode); setMessage(result.message); setSelected([]);
+      await refresh();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
   };
 
-  const approve = async () => {
-    setBusy(true);
-    setError("");
-
+  const approve = async (id) => {
+    setBusy(true); setError(""); setMessage("");
     try {
-      const result = await approveEpisode(episode.id);
-      setEpisode(result.episode);
-      setMessage(result.message);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
+      const result = await approveEpisode(id);
+      setEpisode(result.episode); setMessage(result.message); await refresh();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
   };
 
   return (
     <div className="selection-workspace">
       <div className="panel selection-toolbar">
-        <div>
-          <strong>{selected.length}/5 stories selected</strong>
-          <p>
-            Choose any five distinct extracted stories. State is shown as context, not a selection restriction.
-          </p>
-        </div>
-
-        <button
-          className="button button-primary"
-          disabled={busy || selected.length !== 5}
-          onClick={createDraft}
-        >
-          {busy ? "Saving…" : "Create episode draft"}
-        </button>
+        <div><strong>{selected.length}/5 stories selected</strong><p>Each draft creates a new episode. Create as many episodes as needed, including multiple episodes on the same date.</p></div>
+        <button className="button button-primary" disabled={busy || selected.length < 1} onClick={createDraft}>{busy ? "Saving…" : "Create new episode"}</button>
       </div>
-
       {message && <div className="alert alert-success">{message}</div>}
       {error && <div className="alert alert-error">{error}</div>}
-
-      {episode && (
-        <div className="panel selection-toolbar">
-          <div>
-            <strong>Episode #{episode.id} · {episode.status}</strong>
-            <p>{episode.selected_count}/5 stories in this draft.</p>
-          </div>
-
-          {episode.status === "ready" ? (
-            <button
-              className="button button-primary"
-              onClick={() => onOpenStudio(episode.id)}
-            >
-              Open Script Studio
-            </button>
-          ) : (
-            <button
-              className="button button-primary"
-              disabled={busy || episode.selected_count !== 5}
-              onClick={approve}
-            >
-              Approve episode
-            </button>
-          )}
-        </div>
-      )}
-
+      {episode && <div className="panel selection-toolbar"><div><strong>Episode #{episode.id} · {episode.status}</strong><p>{episode.selected_count}/5 stories.</p></div>{episode.status === "ready" ? <button className="button button-primary" onClick={() => onOpenStudio(episode.id)}>Open Script Studio</button> : <button className="button button-primary" disabled={busy || episode.selected_count !== 5} onClick={() => approve(episode.id)}>Approve episode</button>}</div>}
+      <div className="section-heading section-heading-spaced"><div><h2>Existing episodes ({episodes.length})</h2><p>Episodes remain separate even when created on the same date.</p></div></div>
       <div className="selection-list">
-        {items.map((item) => {
-          const chosen = selected.includes(item.id);
-          const disabled = !chosen && selected.length >= 5;
-
-          return (
-            <article
-              className={`panel selection-card ${
-                chosen ? "selection-card-chosen" : ""
-              }`}
-              key={item.id}
-            >
-              <label className="selection-check">
-                <input
-                  type="checkbox"
-                  checked={chosen}
-                  disabled={disabled}
-                  onChange={() => toggle(item)}
-                />
-              </label>
-
-              <div className="selection-card-main">
-                <div className="selection-card-meta">
-                  <span>#{item.id}</span>
-                  <span>{item.importance_score ?? "—"}/100</span>
-                  <span>{item.verification_status || "unverified"}</span>
-                </div>
-
-                <a href={item.url} target="_blank" rel="noreferrer">
-                  {item.title}
-                </a>
-
-                <p>
-                  {[item.source, item.city, item.state, item.category]
-                    .filter(Boolean).join(" · ")}
-                </p>
-
-                {!item.eligible_for_selection && (
-                  <small className="eligibility-reasons">
-                    AI review warning:{" "}
-                    {(item.eligibility_reasons || []).join("; ")}.
-                  </small>
-                )}
-              </div>
-            </article>
-          );
-        })}
+        {episodes.map((item) => <article className="panel selection-card" key={item.id}><div className="selection-card-main"><div className="selection-card-meta"><span>Episode #{item.id}</span><span>{item.edition_date}</span><span>{item.status}</span></div><strong>{item.title}</strong><p>{item.selected_count}/5 stories selected</p></div>{item.status === "ready" ? <button className="button button-primary" onClick={() => onOpenStudio(item.id)}>Open Script Studio</button> : <button className="button button-secondary" disabled={busy || item.selected_count !== 5} onClick={() => approve(item.id)}>Approve</button>}</article>)}
       </div>
-
-      {!items.length && (
-        <div className="panel">
-          <EmptyState message="No extracted candidate stories yet. Run extraction and verification, then refresh this page." />
-        </div>
-      )}
+      <div className="section-heading section-heading-spaced"><div><h2>Available stories</h2><p>Select up to five distinct stories for a new episode.</p></div></div>
+      <div className="selection-list">
+        {items.map((item) => { const chosen = selected.includes(item.id); const disabled = !chosen && selected.length >= 5; return <article className={`panel selection-card ${chosen ? "selection-card-chosen" : ""}`} key={item.id}><label className="selection-check"><input type="checkbox" checked={chosen} disabled={disabled} onChange={() => toggle(item)} /></label><div className="selection-card-main"><div className="selection-card-meta"><span>#{item.id}</span><span>{item.importance_score ?? "—"}/100</span><span>{item.verification_status || "unverified"}</span></div><a href={item.url} target="_blank" rel="noreferrer">{item.title}</a><p>{[item.source, item.city, item.state, item.category].filter(Boolean).join(" · ")}</p>{!item.eligible_for_selection && <small className="eligibility-reasons">AI review warning: {(item.eligibility_reasons || []).join("; ")}.</small>}</div></article>; })}
+      </div>
+      {!items.length && <div className="panel"><EmptyState message="No extracted candidate stories yet. Run extraction and verification, then refresh this page." /></div>}
     </div>
   );
 }
 
 function ScriptStudio() {
-  const [episodeId, setEpisodeId] = useState(
-    () => window.sessionStorage.getItem("publicnewsbrief_episode_id") || ""
-  );
+  const [episodes, setEpisodes] = useState([]);
+  const [selectedEpisodes, setSelectedEpisodes] = useState([]);
+  const [activeEpisodeId, setActiveEpisodeId] = useState(() => window.sessionStorage.getItem("publicnewsbrief_episode_id") || "");
   const [episode, setEpisode] = useState(null);
   const [scripts, setScripts] = useState([]);
   const [active, setActive] = useState(null);
   const [draft, setDraft] = useState("");
+  const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [batchResults, setBatchResults] = useState([]);
 
-  const load = async () => {
-    setBusy(true);
-    setError("");
-    setMessage("");
+  const refreshEpisodes = async () => setEpisodes((await getEpisodes()) || []);
+  useEffect(() => { refreshEpisodes().catch((e) => setError(e.message)); }, []);
 
+  const toggleEpisode = (id) => setSelectedEpisodes((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+
+  const loadEpisode = async (id = activeEpisodeId) => {
+    if (!id) return;
+    setBusy(true); setError(""); setMessage("");
     try {
-      const ep = await getEpisode(Number(episodeId));
-      setEpisode(ep);
-
-      const data = await getScripts(Number(episodeId));
-      const loadedScripts = data.scripts || [];
-
-      setScripts(loadedScripts);
-      setActive(loadedScripts[0] || null);
-      setDraft(loadedScripts[0]?.script_text || "");
-    } catch (e) {
-      setError(e.message);
-      setEpisode(null);
-      setScripts([]);
-    } finally {
-      setBusy(false);
-    }
+      const ep = await getEpisode(Number(id));
+      const data = await getScripts(Number(id));
+      const loaded = data.scripts || [];
+      setActiveEpisodeId(String(id)); setEpisode(ep); setScripts(loaded);
+      setActive(loaded[0] || null); setDraft(loaded[0]?.script_text || ""); setDirty(false);
+    } catch (e) { setError(e.message); setEpisode(null); setScripts([]); setActive(null); }
+    finally { setBusy(false); }
   };
 
-  const generate = async () => {
-    setBusy(true);
-    setError("");
-    setMessage("");
-
+  const generateBatch = async () => {
+    if (!selectedEpisodes.length) return;
+    setBusy(true); setError(""); setMessage(""); setBatchResults([]);
     try {
-      const result = await generateScripts(Number(episodeId));
-      const generated = result.scripts || [];
-
-      setScripts(generated);
-      setActive(generated[0] || null);
-      setDraft(generated[0]?.script_text || "");
-      setMessage(result.message || "Scripts generated.");
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
+      const result = await generateScriptsBatch(selectedEpisodes);
+      setBatchResults(result.results || []); setMessage(result.message || "Batch generation finished.");
+      await refreshEpisodes();
+      if (activeEpisodeId) await loadEpisode(activeEpisodeId);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
   };
 
   const save = async () => {
     if (!active) return;
-
-    setBusy(true);
-    setError("");
-
+    setBusy(true); setError(""); setMessage("");
     try {
       const result = await saveScript(active.id, draft);
-      const savedScript = result.script;
-
-      setScripts((old) =>
-        old.map((item) =>
-          item.id === active.id ? savedScript : item
-        )
-      );
-
-      setActive(savedScript);
-      setMessage(result.message || "Script saved.");
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
+      if (!result.saved || !result.script?.id) throw new Error("The server did not confirm that the script was saved.");
+      setScripts((old) => old.map((item) => item.id === result.script.id ? result.script : item));
+      setActive(result.script); setDraft(result.script.script_text); setDirty(false);
+      setMessage(result.message || "Database confirmed: script saved.");
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
   };
+
+  const savedCount = scripts.filter((item) => item.saved || ["generated", "edited"].includes(item.status)).length;
 
   return (
     <div className="script-studio">
-      <div className="welcome-row">
-        <div>
-          <div className="eyebrow">AI CONTENT PRODUCTION</div>
-          <h2>Script Studio</h2>
-          <p>Generate, review and edit individual news scripts.</p>
-        </div>
+      <div className="welcome-row"><div><div className="eyebrow">AI CONTENT PRODUCTION</div><h2>Script Studio</h2><p>Select any number of episodes and generate scripts in one batch.</p></div></div>
+      <div className="panel">
+        <div className="section-heading"><div><h3>Select episodes for batch generation</h3><p>{selectedEpisodes.length} selected. Only approved episodes can be generated.</p></div></div>
+        <div className="selection-list">{episodes.map((item) => <label className="panel selection-card" key={item.id}><input type="checkbox" checked={selectedEpisodes.includes(item.id)} disabled={busy || item.status !== "ready"} onChange={() => toggleEpisode(item.id)} /><div className="selection-card-main"><div className="selection-card-meta"><span>Episode #{item.id}</span><span>{item.edition_date}</span><span>{item.status}</span></div><strong>{item.title}</strong><p>{item.selected_count}/5 stories</p></div></label>)}</div>
+        <button className="button button-primary" disabled={busy || !selectedEpisodes.length} onClick={generateBatch}>{busy ? "Generating…" : `Generate scripts for ${selectedEpisodes.length} selected episode(s)`}</button>
       </div>
-
-      <div className="panel selection-toolbar">
-        <div className="script-episode-input">
-          <label>Episode ID</label>
-          <input
-            value={episodeId}
-            onChange={(e) => setEpisodeId(e.target.value)}
-            placeholder="Enter episode ID"
-            type="number"
-            min="1"
-          />
-        </div>
-
-        <button
-          className="button button-secondary"
-          disabled={busy || !episodeId}
-          onClick={load}
-        >
-          Load episode
-        </button>
-
-        <button
-          className="button button-primary"
-          disabled={busy || episode?.status !== "ready"}
-          onClick={generate}
-        >
-          {busy ? "Working…" : "Generate scripts"}
-        </button>
-      </div>
-
-      {episode && (
-        <div className="panel script-status">
-          <strong>Episode #{episode.id}</strong>
-          <Status value={episode.status} />
-          <span>
-            {episode.selected_count}/5 stories · {scripts.length} scripts saved
-          </span>
-        </div>
-      )}
-
-      {message && <div className="alert alert-success">{message}</div>}
-      {error && <div className="alert alert-error">{error}</div>}
-
+      {batchResults.length > 0 && <div className="panel"><h3>Batch generation results</h3>{batchResults.map((item) => <div className="script-status" key={item.episode_id}><strong>Episode #{item.episode_id}</strong><Status value={item.status === "success" ? "completed" : "failed"} /><span>{item.message}</span></div>)}</div>}
+      <div className="panel selection-toolbar"><div className="script-episode-input"><label>Open episode</label><select value={activeEpisodeId} onChange={(e) => setActiveEpisodeId(e.target.value)}><option value="">Select an episode</option>{episodes.map((item) => <option key={item.id} value={item.id}>Episode #{item.id} · {item.edition_date} · {item.status}</option>)}</select></div><button className="button button-secondary" disabled={busy || !activeEpisodeId} onClick={() => loadEpisode()}>Load episode</button></div>
+      {episode && <div className="panel script-status"><strong>Episode #{episode.id}</strong><Status value={episode.status} /><span>{episode.selected_count}/5 stories · {savedCount}/{episode.selected_count} scripts saved</span></div>}
+      {message && <div className="alert alert-success">{message}</div>}{error && <div className="alert alert-error">{error}</div>}
       <div className="script-layout">
-        <div className="panel script-list">
-          <h3>Episode scripts ({scripts.length})</h3>
-
-          {scripts.map((item) => (
-            <button
-              className={`script-list-item ${
-                active?.id === item.id ? "active" : ""
-              }`}
-              key={item.id}
-              onClick={() => {
-                setActive(item);
-                setDraft(item.script_text);
-              }}
-            >
-              <strong>{item.title}</strong>
-              <small>{item.state || item.source}</small>
-            </button>
-          ))}
-
-          {!scripts.length && (
-            <EmptyState message="Load an approved episode, then generate its scripts." />
-          )}
-        </div>
-
-        <div className="panel script-editor">
-          {active ? (
-            <>
-              <div className="script-editor-heading">
-                <div>
-                  <h3>{active.title}</h3>
-                  <p>{active.source} · {active.state}</p>
-                </div>
-                <a
-                  href={active.source_url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open source
-                </a>
-              </div>
-
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                rows={18}
-              />
-
-              <button
-                className="button button-primary"
-                disabled={busy || draft.trim().length < 20}
-                onClick={save}
-              >
-                Save script
-              </button>
-            </>
-          ) : (
-            <EmptyState message="Select a script to edit, or generate scripts for an approved episode." />
-          )}
-        </div>
+        <div className="panel script-list"><h3>Episode scripts ({scripts.length})</h3>{scripts.map((item) => <button className={`script-list-item ${active?.id === item.id ? "active" : ""}`} key={item.id} onClick={() => { setActive(item); setDraft(item.script_text); setDirty(false); }}><strong>{item.title}</strong><small>{item.state || item.source} · {item.status === "edited" ? "Edited & saved" : "Generated & saved"}</small></button>)}{!scripts.length && <EmptyState message="Load an episode to review its scripts." />}</div>
+        <div className="panel script-editor">{active ? <><div className="script-editor-heading"><div><h3>{active.title}</h3><p>{active.source} · {active.state}</p></div><a href={active.source_url} target="_blank" rel="noreferrer">Open source</a></div><div className="script-status"><Status value={dirty ? "unsaved" : "saved"} /><span>{dirty ? "Unsaved changes" : `Saved to database · ${active.updated_at || "timestamp unavailable"}`}</span></div><textarea value={draft} onChange={(e) => { setDraft(e.target.value); setDirty(true); }} rows={18} /><button className="button button-primary" disabled={busy || !dirty || draft.trim().length < 20} onClick={save}>{busy ? "Saving…" : "Save draft"}</button></> : <EmptyState message="Select a script to review and edit." />}</div>
       </div>
     </div>
   );
