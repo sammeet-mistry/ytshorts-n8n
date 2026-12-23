@@ -1784,3 +1784,214 @@ textarea:focus-visible, select:focus-visible {
   color: #a3aa9f;
   margin-top: 5px;
 }
+
+/* =========================================================
+   PUBLICNEWSBRIEF RED + WHITE THEME
+   Brand red: #e3120b
+   This final override intentionally replaces earlier green
+   theme declarations throughout the application.
+========================================================= */
+:root {
+  --ink: #202020 !important;
+  --muted: #737373 !important;
+  --line: #e7e7e7 !important;
+  --surface: #ffffff !important;
+  --canvas: #fafafa !important;
+  --green: #e3120b !important;
+  --green-dark: #bd1009 !important;
+  --sidebar: #e3120b !important;
+}
+
+body,
+#root,
+.app-shell,
+.main-area,
+.page-content {
+  background: #fafafa !important;
+  color: #202020 !important;
+}
+
+/* Sidebar */
+.sidebar {
+  background: #e3120b !important;
+  color: #ffffff !important;
+  border-right: 1px solid #c90f09 !important;
+}
+.brand-mark {
+  background: #ffffff !important;
+  color: #e3120b !important;
+}
+.brand-name,
+.brand-name span { color: #ffffff !important; }
+.brand-caption,
+.sidebar-label { color: rgba(255,255,255,.76) !important; }
+.nav-item {
+  color: rgba(255,255,255,.9) !important;
+  border-color: transparent !important;
+}
+.nav-item:hover {
+  background: #c91009 !important;
+  color: #ffffff !important;
+}
+.nav-active {
+  background: #a90e08 !important;
+  border: 1px solid rgba(255,255,255,.38) !important;
+  color: #ffffff !important;
+}
+.nav-active svg { color: #ffffff !important; }
+.edition-card {
+  background: #bd1009 !important;
+  border-color: rgba(255,255,255,.3) !important;
+}
+.edition-label,
+.edition-number span,
+.edition-card p,
+.sidebar-footer { color: rgba(255,255,255,.8) !important; }
+.sidebar-footer { border-top-color: rgba(255,255,255,.28) !important; }
+.sidebar .online-indicator { background: #ffffff !important; }
+
+/* Header and neutral surfaces */
+.topbar,
+.panel,
+.stat-card,
+.workflow-action,
+.script-list,
+.script-editor,
+.analytics-metric {
+  background: #ffffff !important;
+  border-color: #e7e7e7 !important;
+}
+.topbar { border-bottom-color: #e7e7e7 !important; }
+.stat-card:hover,
+.panel:hover { border-color: #e2b4b2 !important; }
+.welcome-row h2,
+.settings-page h2,
+.topbar h1,
+.stat-value,
+.section-heading h2 { color: #202020 !important; }
+
+/* All primary and secondary actions */
+.button-primary,
+button.button-primary {
+  background: #e3120b !important;
+  border: 1px solid #e3120b !important;
+  color: #ffffff !important;
+}
+.button-primary:hover:not(:disabled),
+button.button-primary:hover:not(:disabled) {
+  background: #bd1009 !important;
+  border-color: #bd1009 !important;
+}
+.button-primary:disabled { opacity: .55 !important; }
+.button-secondary {
+  background: #ffffff !important;
+  color: #333333 !important;
+  border-color: #dddddd !important;
+}
+.button-secondary:hover:not(:disabled) {
+  background: #fff3f2 !important;
+  border-color: #e3120b !important;
+}
+.button-danger {
+  background: #fff3f2 !important;
+  color: #bd1009 !important;
+  border-color: #f0c4c1 !important;
+}
+.icon-button {
+  background: #ffffff !important;
+  color: #555555 !important;
+  border-color: #e2e2e2 !important;
+}
+.icon-button:hover {
+  background: #fff0ef !important;
+  color: #e3120b !important;
+  border-color: #e3120b !important;
+}
+.text-button {
+  background: #ffffff !important;
+  color: #e3120b !important;
+  border-color: #f0cfcd !important;
+}
+.text-button:hover { background: #fff0ef !important; }
+
+/* Icons, progress and score highlights */
+.stat-icon,
+.workflow-action-icon,
+.coming-icon {
+  background: #fff0ef !important;
+  color: #e3120b !important;
+}
+.progress-fill { background: #e3120b !important; }
+.progress-failed { background: #a90e08 !important; }
+.score-pill {
+  background: #fff0ef !important;
+  color: #bd1009 !important;
+}
+.score-pill small { color: #a95c58 !important; }
+.status-success {
+  background: #fff0ef !important;
+  color: #bd1009 !important;
+  border-color: #f0cfcd !important;
+}
+.status-success .status-dot { background: #e3120b !important; }
+.status-running {
+  background: #fff4f3 !important;
+  color: #bd1009 !important;
+  border-color: #f0cfcd !important;
+}
+.status-running .status-dot { background: #e3120b !important; }
+
+/* Links, selected items and editorial accents */
+a:hover,
+.top-news-copy a:hover,
+.article-title-cell a:hover { color: #e3120b !important; }
+.text-button,
+summary,
+.episode-story > a,
+.settings-card code,
+.analytics-links a { color: #e3120b !important; }
+.script-list-item.active,
+.script-list-item.selected,
+.script-list-item:hover {
+  background: #fff0ef !important;
+  border-color: #f0c4c1 !important;
+  color: #8f100b !important;
+}
+.selection-card-chosen {
+  background: #fff7f6 !important;
+  border-color: #e3120b !important;
+}
+.selection-check input { accent-color: #e3120b !important; }
+.script-editor textarea:focus,
+.script-textarea:focus,
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: #e3120b !important;
+  box-shadow: 0 0 0 3px rgba(227,18,11,.12) !important;
+  outline: none !important;
+}
+.verification-notes { border-left-color: #e3120b !important; }
+.notice-panel {
+  background: #fff6f5 !important;
+  border-color: #f0cfcd !important;
+  color: #8f302b !important;
+}
+.source-chips span {
+  background: #fff0ef !important;
+  color: #9f2924 !important;
+}
+th { background: #fff7f6 !important; }
+.button:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid rgba(227,18,11,.28) !important;
+  outline-offset: 2px !important;
+}
+
+/* Alerts retain clear error/success meaning with red branding */
+.alert-success {
+  background: #fff0ef !important;
+  color: #a8241e !important;
+}
+.alert-success svg { color: #e3120b !important; }
