@@ -13,8 +13,7 @@ import {
   getScoringProgress, getExtractionProgress, getTopNews,
   collectNews, startScoring, startExtraction, analyzeEvents,
   stopExtraction, getSelectionCandidates, saveEpisodeDraft,
-  approveEpisode, getScripts, generateScripts, generateScriptsBatch, saveScript,
-  getEpisode, getEpisodes, generateEpisode, getTrendingArticles, getArticleAnalytics,
+  approveEpisode, getEpisodes, generateEpisode, getTrendingArticles, getArticleAnalytics,
   searchNews
 } from "./services/api";
 
@@ -1175,16 +1174,14 @@ function SelectionWorkspace({ onOpenStudio }) {
   const [items, setItems] = useState([]);
   const [selected, setSelected] = useState([]);
   const [episode, setEpisode] = useState(null);
-  const [episodes, setEpisodes] = useState([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
     try {
-      const [candidateData, episodeData] = await Promise.all([getSelectionCandidates(), getEpisodes()]);
+      const candidateData = await getSelectionCandidates();
       setItems(candidateData.candidates || []);
-      setEpisodes(episodeData || []);
     } catch (e) { setError(e.message); }
   }, []);
 
