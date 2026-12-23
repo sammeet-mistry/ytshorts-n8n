@@ -11,7 +11,7 @@ import {
   getArticles, getCandidates, getEventGroups, getNewsStats,
   getScoringProgress, getExtractionProgress, getTopNews,
   collectNews, startScoring, startExtraction, analyzeEvents,
-  stopExtraction, getEpisodes, generateEpisode, generateEpisodeScripts,
+  stopExtraction, stopScoring, getEpisodes, generateEpisode, generateEpisodeScripts,
   getEpisodeScripts, updateScript, approveScript
 } from "./services/api";
 import "./App.css";
@@ -41,6 +41,7 @@ function Status({ value }) {
     approved: "success",
     edited: "running",
     verified: "success",
+    auto_verified: "success",
     running: "running",
     failed: "danger",
     stopped: "warning",
@@ -70,6 +71,11 @@ function StatCard({ label, value, detail, icon: Icon }) {
 function ProgressCard({ title, progress, description }) {
   const running = progress?.status === "running";
   const failed = progress?.status === "failed";
+  const percent = Number.isFinite(Number(progress?.progress_percent))
+    ? Math.max(0, Math.min(100, Number(progress.progress_percent)))
+    : progress?.status === "completed" ? 100 : 0;
+  const processed = progress?.total_scored ?? progress?.total_extracted ?? 0;
+  const remaining = progress?.remaining_unscored ?? progress?.remaining_unextracted;
   return (
     <article className="panel progress-card">
       <div className="panel-heading">
@@ -80,21 +86,21 @@ function ProgressCard({ title, progress, description }) {
         <Status value={progress?.status} />
       </div>
       <div className="progress-numbers">
-        <strong>{progress?.total_scored ?? progress?.total_extracted ?? 0}</strong>
-        <span>processed this run</span>
+        <strong>{processed}</strong>
+        <span>processed this run · {percent.toFixed(1)}%</span>
       </div>
       <div className="progress-track">
         <div
           className={`progress-fill ${failed ? "progress-failed" : ""}`}
           style={{
-            width: progress?.status === "completed" ? "100%" : running ? "45%" : "0%"
+            width: String(percent) + "%"
           }}
         />
       </div>
       <div className="progress-footer">
         <span>{progress?.batches_completed ?? 0} batches completed</span>
         <span>
-          {progress?.remaining_unscored ?? progress?.remaining_unextracted ?? "—"} remaining
+          {remaining ?? "—"} remaining
         </span>
       </div>
       {progress?.error && <p className="error-text">{progress.error}</p>}
@@ -339,6 +345,16 @@ export default function App() {
                     <Play size={15} /> Analyse
                   </button>
                 </div>
+                {scoring?.status === "running" && (
+                  <div className="workflow-action">
+                    <div className="workflow-action-icon"><SquareStop /></div>
+                    <div className="workflow-action-copy"><strong>Stop scoring</strong><span>Finish the current batch before stopping.</span></div>
+                    <button className="button button-danger" disabled={!!busy}
+                      onClick={() => runAction("stop-scoring", stopScoring, "Scoring stop requested.")}>
+                      <SquareStop size={15} /> Stop
+                    </button>
+                  </div>
+                )}
                 {extraction?.status === "running" && (
                   <div className="workflow-action">
                     <div className="workflow-action-icon"><SquareStop /></div>
