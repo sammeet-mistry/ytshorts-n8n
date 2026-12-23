@@ -69,7 +69,6 @@ function StatCard({ label, value, detail, icon: Icon }) {
 }
 
 function ProgressCard({ title, progress, description }) {
-  const running = progress?.status === "running";
   const failed = progress?.status === "failed";
   const percent = Number.isFinite(Number(progress?.progress_percent))
     ? Math.max(0, Math.min(100, Number(progress.progress_percent)))
