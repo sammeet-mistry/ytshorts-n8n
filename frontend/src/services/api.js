@@ -67,6 +67,21 @@ export const getTrendingArticles = () => request("/trending/articles?limit=200")
 export const getArticleAnalytics = (articleId) =>
   request(`/trending/analytics/${articleId}`);
 
+ // ==================================================
+ // LOCATION INTELLIGENCE
+ // ==================================================
+
+ export const getLocationStats = () => request("/locations/stats");
+
+ export const getLocationReview = (status = "needs_review") =>
+   request(`/locations/review?status=${encodeURIComponent(status)}&limit=200`);
+
+ export const updateArticleLocation = (articleId, payload) =>
+   request(`/locations/articles/${articleId}`, {
+     method: "PATCH",
+     body: JSON.stringify(payload),
+   });
+
 // ==================================================
 // SCORING AND EXTRACTION
 // ==================================================
