@@ -267,8 +267,8 @@ def generate_scripts(
                 len(stories),
                 episode_context,
             )
-            script_text = generate_response(prompt).strip()
-
+            script_text = (generate_response(prompt) or "").strip() 
+            
             if not script_text:
                 raise RuntimeError("AI returned an empty script.")
 
