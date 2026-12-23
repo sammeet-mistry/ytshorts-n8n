@@ -14,6 +14,10 @@ class ScriptUpdate(BaseModel):
     script_text: str = Field(min_length=20, max_length=20000)
 
 
+class BatchScriptGenerationRequest(BaseModel):
+    episode_ids: list[int] = Field(min_length=1)
+
+
 def serialize(script):
     article = script.article
     return {
@@ -28,6 +32,7 @@ def serialize(script):
         "source_url": article.url,
         "script_text": script.script_text,
         "status": script.status,
+        "saved": True,
         "updated_at": (
             script.updated_at.isoformat()
             if script.updated_at else None
@@ -167,6 +172,38 @@ def get_scripts(episode_id: int, db: Session = Depends(get_database)):
     }
 
 
+
+@router.post("/generate-batch")
+def generate_scripts_batch(request: BatchScriptGenerationRequest, db: Session = Depends(get_database)):
+    if len(request.episode_ids) != len(set(request.episode_ids)):
+        raise HTTPException(status_code=400, detail="Duplicate episode IDs are not allowed.")
+    results = []
+    for episode_id in request.episode_ids:
+        try:
+            result = generate_scripts(episode_id=episode_id, force=False, db=db)
+            results.append({
+                "episode_id": episode_id,
+                "status": result.get("status", "success"),
+                "message": result.get("message", ""),
+                "generated_count": result.get("generated_count", result.get("total", 0)),
+                "failed_count": result.get("failed_count", 0),
+                "failures": result.get("failures", []),
+                "scripts": result.get("scripts", result.get("generated_scripts", [])),
+            })
+        except HTTPException as error:
+            results.append({
+                "episode_id": episode_id, "status": "failed",
+                "message": str(error.detail), "generated_count": 0,
+                "failed_count": 0, "failures": [], "scripts": [],
+            })
+    failed = sum(1 for item in results if item["status"] != "success")
+    return {
+        "status": "success" if failed == 0 else "partial",
+        "message": f"Processed {len(results)} episode(s); {failed} need attention.",
+        "total_episodes": len(results), "failed_episodes": failed, "results": results,
+    }
+
+
 @router.post("/generate/{episode_id}")
 def generate_scripts(
     episode_id: int,
@@ -299,6 +336,8 @@ def update_script(
     db.refresh(script)
 
     return {
-        "message": "Script saved.",
+        "message": "Script saved and confirmed by the database.",
+        "saved": True,
+        "saved_at": script.updated_at.isoformat() if script.updated_at else None,
         "script": serialize(script),
     }
