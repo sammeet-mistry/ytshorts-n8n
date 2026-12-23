@@ -56,8 +56,11 @@ EPISODE ORDER
 
 LENGTH
 - Full video: about 120 seconds.
-- Five stories share the 120 seconds: about 20–23 seconds each.
-- Write 40–50 spoken words for this story. Do not pad.
+- Each story gets a 24-second slot; five slots make one 120-second video.
+- Write about 45–50 spoken words for this story. Do not pad.
+- Slot times: story 1 0:00–0:24; story 2 0:24–0:48;
+  story 3 0:48–1:12; story 4 1:12–1:36;
+  story 5 1:36–2:00.
 - Story 1 opens the video naturally. Story 5 closes it.
 - Stories 2–4 move straight into the next story.
 - Do not add a separate intro or outro to every story.
@@ -111,7 +114,8 @@ FINAL CHECK
 - This is one of five segments in one 120-second episode video.
 - No separate 120-second script.
 - No repeated episode intro/outro.
-- Voiceover is 40–50 words unless the source cannot support it.
+- Voiceover is about 45–50 words unless the source cannot support it.
+- Use the exact 24-second slot assigned to this story.
 - Visual beats fit the slot.
 - All five stories together cover about 120 seconds.
 - Return this segment once only.
@@ -219,6 +223,12 @@ def generate_scripts(
         raise HTTPException(
             status_code=400,
             detail="This episode has no selected stories.",
+        )
+
+    if len(stories) != 5:
+        raise HTTPException(
+            status_code=400,
+            detail=f"An episode video must contain exactly 5 stories. This episode has {len(stories)}.",
         )
 
     generated = []
