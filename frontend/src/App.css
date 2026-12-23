@@ -5,7 +5,7 @@
   --line: #e9ebe5;
   --surface: #ffffff;
   --canvas: #f5f6f2;
-  --green: #b9d86b;
+  --green: #38480e;
   --green-dark: #49612c;
   --sidebar: #172019;
 }
@@ -160,7 +160,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #899487;
+  color: #071c03;
   font-size: 10px;
   border-top: 1px solid #344035;
   padding: 17px 7px 0;
@@ -574,7 +574,7 @@
 .text-button {
   border: 0;
   background: transparent;
-  color: #5e793d;
+  color: #e00f0f;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1452,8 +1452,8 @@ summary {
 
 body, .app-shell { background: var(--canvas); color: var(--ink); }
 .sidebar {
-  background: #202b23;
-  border-right: 1px solid #354239;
+  background: #e3120b;
+  border-right: 1px solid #e3120b;
   padding: 25px 16px 18px;
 }
 .brand { padding-bottom: 32px; }
@@ -1520,8 +1520,8 @@ button.button, .button, .icon-button, .text-button,
   font-weight: 650;
 }
 .button-primary {
-  background: #345b3c;
-  border-color: #345b3c;
+  background: #e3120b;
+  border-color: #e3120b;
   color: #fff;
 }
 .button-primary:hover:not(:disabled) {
@@ -1596,12 +1596,12 @@ td { color: #536054; border-bottom-color: #edf0eb; }
 .status-running { border-color: #d8e3ef; }
 .score-pill { background: #eff5ec; color: #3f6846; }
 .workflow-action { border-color: var(--line); }
-.workflow-action:hover { border-color: #c8d5c6; background: #fcfdfb; }
+.workflow-action:hover { border-color: #c8d5c6; background: #ff7f7f; }
 .selection-card-chosen { border: 1px solid #8fa98d; background: #f7faf6; }
 .selection-check input { accent-color: var(--green); }
 .script-list-item { border: 1px solid transparent; border-radius: 8px; }
 .script-list-item:hover { background: #f6f8f4; border-color: #e0e7de; }
-.script-list-item.active { background: #eff5ec; border-color: #cbdcc8; color: #294b32; }
+.script-list-item.active { background: #eff5ec; border-color: #ff0000; color: #294b32; }
 
 button:focus-visible, a:focus-visible, input:focus-visible,
 textarea:focus-visible, select:focus-visible {

@@ -3,8 +3,8 @@
 
 :root {
   font-family: 'DM Sans', sans-serif;
-  color: #20251f;
-  background: #f5f6f2;
+  color: #ff3b6c;
+  background: #ffc8cf;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -25,4 +25,4 @@ button { cursor: pointer; }
 a { color: inherit; text-decoration: none; }
 button:disabled { opacity: .55; cursor: not-allowed; }
 
-::selection { background: #dce9b5; color: #20251f; }
+::selection { background: #ff9393; color: #20251f; }
