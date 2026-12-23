@@ -457,7 +457,7 @@ def build_prompt(article: dict):
     return f"""
 /no_think
 
-You are the information extraction engine for INDIA IN 5 STORIES.
+You are the information extraction engine for Publicnewsbrief.com.
 
 Your job is to extract useful information from a news article
 for an automated Indian news YouTube Shorts production system.
