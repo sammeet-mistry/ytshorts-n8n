@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { ArrowDownToLine, Eye, LoaderCircle, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowDownToLine, Eye, LoaderCircle } from "lucide-react";
 import { getCollectionOptions, previewCollection, runFilteredCollection } from "./services/api";
 
 export default function CollectionStudio({ onComplete }) {
