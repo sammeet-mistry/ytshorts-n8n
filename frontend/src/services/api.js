@@ -199,3 +199,14 @@ export const saveScript = (scriptId, scriptText) =>
 
 export const deleteEpisode = (episodeId) =>
   request(`/selection/episodes/${episodeId}`, { method: "DELETE" });
+
+
+export const getCollectionOptions = () => request("/news/collection/options");
+export const previewCollection = (payload) => request("/news/collection/preview", {
+  method: "POST",
+  body: JSON.stringify(payload),
+});
+export const runFilteredCollection = (payload) => request("/news/collection/run", {
+  method: "POST",
+  body: JSON.stringify(payload),
+});
