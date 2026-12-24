@@ -77,6 +77,10 @@ def migrate_episode_date_uniqueness(engine):
                     "automatic migration was stopped safely."
                 )
 
+            original_episode_count = connection.exec_driver_sql(
+                "SELECT COUNT(*) FROM episodes"
+            ).scalar_one()
+
             connection.exec_driver_sql("BEGIN IMMEDIATE")
             connection.exec_driver_sql(
                 "CREATE TABLE episodes__migration_new ("
@@ -119,6 +123,32 @@ def migrate_episode_date_uniqueness(engine):
                     f'CREATE {unique_sql}INDEX "{safe_index_name}" '
                     f"ON episodes ({safe_columns})"
                 )
+
+            # Verify the migration achieved its purpose before committing:
+            # every episode row remains present and no unique date index remains.
+            migrated_episode_count = connection.exec_driver_sql(
+                "SELECT COUNT(*) FROM episodes"
+            ).scalar_one()
+            if migrated_episode_count != original_episode_count:
+                raise RuntimeError(
+                    "Episode migration row-count verification failed; "
+                    "the transaction was rolled back."
+                )
+
+            for index in connection.exec_driver_sql(
+                "PRAGMA index_list('episodes')"
+            ).mappings().all():
+                columns = [
+                    row["name"]
+                    for row in connection.exec_driver_sql(
+                        f"PRAGMA index_info('{index['name'].replace(chr(39), chr(39) * 2)}')"
+                    ).mappings().all()
+                ]
+                if bool(index["unique"]) and columns == ["edition_date"]:
+                    raise RuntimeError(
+                        "Episode migration did not remove the unique "
+                        "edition_date index; the transaction was rolled back."
+                    )
 
             connection.commit()
             return True
