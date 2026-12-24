@@ -5,6 +5,7 @@ from sqlalchemy import inspect, text
 
 from app.config import settings
 from app.database import Base, engine
+from app.database_migrations import migrate_episode_date_uniqueness
 
 # Import all database models before creating tables.
 from app.news.models import (
@@ -32,6 +33,8 @@ from app.news.collection_routes import router as collection_router
 
 # Create missing tables and safely add classification columns to older SQLite databases.
 Base.metadata.create_all(bind=engine)
+# Allow multiple independent editions on the same calendar date.
+migrate_episode_date_uniqueness(engine)
 with engine.begin() as connection:
     columns = {column["name"] for column in inspect(engine).get_columns("news_articles")}
     additions = {
