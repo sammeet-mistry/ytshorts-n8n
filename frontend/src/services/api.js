@@ -46,6 +46,12 @@ export const deleteOldNews = (hours) =>
     method: "DELETE",
   });
 
+export const previewDeleteAllNews = () =>
+  request("/news/cleanup/all/preview");
+
+export const deleteAllUnlinkedNews = () =>
+  request("/news/cleanup/all", { method: "DELETE" });
+
 export const getArticles = () => request("/news/?limit=200");
 
 export const searchNews = (filters = {}) => {
