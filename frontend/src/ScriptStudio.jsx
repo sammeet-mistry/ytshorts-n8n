@@ -56,9 +56,22 @@ export default function ScriptStudio() {
       setBatchResults(result.results || []);
       setMessage(result.message || "Batch generation finished.");
       await refreshEpisodes();
-      if (activeId) {
-        const [ep, data] = await Promise.all([getEpisode(Number(activeId)), getScripts(Number(activeId))]);
-        setEpisode(ep); setScripts(data.scripts || []);
+
+      // Always open the episode just generated (or keep the currently open one).
+      const episodeToLoad = activeId || String(selectedIds[0]);
+      if (episodeToLoad) {
+        const [ep, data] = await Promise.all([
+          getEpisode(Number(episodeToLoad)),
+          getScripts(Number(episodeToLoad)),
+        ]);
+        const loaded = data.scripts || [];
+        setActiveId(String(episodeToLoad));
+        setEpisode(ep);
+        setScripts(loaded);
+        setActiveScript(loaded[0] || null);
+        setDraft(loaded[0]?.script_text || "");
+        setDirty(false);
+        window.sessionStorage.setItem("publicnewsbrief_episode_id", String(episodeToLoad));
       }
       setSelectedIds([]);
     } catch (err) { setError(err.message); }
@@ -124,6 +137,16 @@ export default function ScriptStudio() {
             <Pill tone={item.status === "success" ? "success" : item.status === "partial" ? "warning" : "danger"}>{item.status}</Pill>
             <span>{item.message}</span>
             <small>{item.generated_count ?? 0} saved · {item.failed_count ?? 0} failed</small>
+            {Array.isArray(item.failures) && item.failures.length > 0 && (
+              <div className="studio-result-failures">
+                {item.failures.map((failure, index) => (
+                  <p key={`${item.episode_id}-${failure.article_id ?? index}`}>
+                    <strong>Story {failure.position ?? index + 1}{failure.title ? ` — ${failure.title}` : ""}:</strong>{" "}
+                    {failure.error || "Generation failed without a reported reason."}
+                  </p>
+                ))}
+              </div>
+            )}
           </div>)}
         </div>}
       </section>
