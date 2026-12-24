@@ -600,12 +600,6 @@ JSON:
 # =====================================================
 
 def extract_article_batch(articles: list[dict]) -> list[dict]:
-<<<<<<< HEAD
-    """
-    Extract articles independently. A failed article does not trigger
-    a second full-batch request or a second model attempt.
-    """
-=======
 
     if not articles:
         return []
@@ -723,20 +717,15 @@ Return ONLY this JSON structure:
                 raise RuntimeError(message) from error
 
     # Validate and return.
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
     final_results = []
 
-    for article in articles:
-        title = str(article.get("title") or "unknown article")
+    for index, article in enumerate(articles):
 
-        try:
-            raw_result = call_extraction_model(article)
-        except Exception as error:
-            print(
-                f"Extraction skipped for '{title[:120]}': {error}",
-                flush=True,
-            )
-            raw_result = {}
+        raw_result = (
+            raw_results[index]
+            if index < len(raw_results)
+            else {}
+        )
 
         if not isinstance(raw_result, dict):
             raise ValueError(
@@ -755,7 +744,10 @@ Return ONLY this JSON structure:
             )
 
         final_results.append(
-            validate_extraction(raw_result, article)
+            validate_extraction(
+                raw_result,
+                article,
+            )
         )
 
     return final_results
