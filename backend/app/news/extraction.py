@@ -592,21 +592,45 @@ Return this exact JSON shape:
 }}
 """
 
+    # Change generation settings on each retry. Repeating the exact same
+    # Ollama request is unlikely to recover from a token-repeat abort.
+    retry_options = [
+        {
+            "temperature": 0,
+            "top_p": 0.7,
+            "top_k": 20,
+            "repeat_penalty": 1.25,
+            "num_ctx": 3072,
+            "num_predict": 256,
+        },
+        {
+            "temperature": 0.1,
+            "top_p": 0.8,
+            "top_k": 30,
+            "repeat_penalty": 1.35,
+            "repeat_last_n": 128,
+            "num_ctx": 3072,
+            "num_predict": 192,
+        },
+        {
+            "temperature": 0.2,
+            "top_p": 0.85,
+            "top_k": 40,
+            "repeat_penalty": 1.4,
+            "repeat_last_n": 128,
+            "num_ctx": 3072,
+            "num_predict": 160,
+        },
+    ]
+
     last_error = None
-    for attempt in range(1, 4):
+    for attempt, options in enumerate(retry_options, start=1):
         try:
             response = client.chat(
                 model=settings.OLLAMA_MODEL,
                 think=False,
                 format="json",
-                options={
-                    "temperature": 0,
-                    "top_p": 0.7,
-                    "top_k": 20,
-                    "repeat_penalty": 1.25,
-                    "num_ctx": 3072,
-                    "num_predict": 512,
-                },
+                options=options,
                 messages=[{"role": "user", "content": prompt}],
             )
             result = extract_json(response.message.content)
@@ -620,7 +644,9 @@ Return this exact JSON shape:
             last_error = error
             print(
                 f"Extraction attempt {attempt}/3 failed for "
-                f"{title or 'untitled article'}: {error}",
+                f"{title or 'untitled article'} "
+                f"(num_predict={options['num_predict']}, "
+                f"temperature={options['temperature']}): {error}",
                 flush=True,
             )
 
