@@ -29,7 +29,7 @@ SCRIPT_SCHEMA = {
     "properties": {
         "headline": {"type": "string", "maxLength": 100},
         "location": {"type": "string", "maxLength": 120},
-        "voiceover": {"type": "string", "maxLength": 650},
+        "voiceover": {"type": "string", "maxLength": 900},
         "voice_direction": {"type": "string", "maxLength": 100},
         "visual_plan": {
             "type": "array",
@@ -171,7 +171,7 @@ OTHER STORIES IN THIS EPISODE (do not repeat their facts):
 STRICT REQUIREMENTS:
 - Return only compact JSON matching the supplied schema; do not add explanations or markdown.
 - Headline: concise, factual, maximum 10 words.
-- Voiceover: 42 to 50 spoken words. Aim for 46-48.
+- Voiceover: aim for 90-100 spoken words. Hard maximum: 120 words. Use fewer only when the supplied facts do not support more.
 - Use only the article information below. Do not browse or invent facts.
 - Do not treat publisher location as event location.
 - Use only the supplied confirmed state. Never substitute India, a neighbouring state, or the publisher's city.
@@ -183,7 +183,7 @@ STRICT REQUIREMENTS:
 - Use simple readable on-screen text. No fake footage or precise pins.
 - Story 1 opens the video; story 5 closes it. No separate intro/outro.
 - Do not write source URL in the JSON; backend adds the verified URL from the database.
-- If source facts are insufficient for 42 words, write the supported shorter voiceover and clearly explain the gap in editor_flag.
+- If source facts are insufficient for a full voiceover, use only supported facts and clearly explain the gap in editor_flag.
 
 ARTICLE FACTS:
 Title: {article.title}
@@ -225,8 +225,8 @@ def parse_and_validate_script(raw, article, position):
     words = re.findall(r"\b[\w’'-]+\b", voiceover)
     if len(headline.split()) > 10:
         raise RuntimeError("Headline exceeds 10 words.")
-    if len(words) < 42 or len(words) > 50:
-        raise RuntimeError(f"Voiceover has {len(words)} words; required range is 42-50.")
+    if len(words) < 42 or len(words) > 120:
+        raise RuntimeError(f"Voiceover has {len(words)} words; required range is 42-120.")
 
     visuals = data["visual_plan"]
     if not isinstance(visuals, list) or len(visuals) not in (2, 3):
@@ -475,8 +475,8 @@ def validate_saved_script(script_text, position):
     if not match:
         raise RuntimeError("Saved script has no complete VOICEOVER section.")
     words = re.findall(r"\b[\w’'-]+\b", match.group(1))
-    if not 42 <= len(words) <= 50:
-        raise RuntimeError(f"Saved voiceover has {len(words)} words; expected 42-50.")
+    if not 42 <= len(words) <= 120:
+        raise RuntimeError(f"Saved voiceover has {len(words)} words; expected 42-120.")
     if f"STORY {position} OF 5" not in script_text:
         raise RuntimeError("Saved script has the wrong story position.")
     return True
