@@ -29,7 +29,7 @@ def to_naive_utc(value):
 def collect_from_feed(source,feed_url,now,window_hours=WINDOW_HOURS):
     articles=[]
     try:
-        response=requests.get(feed_url,timeout=REQUEST_TIMEOUT,headers={"User-Agent":"Publicnewsbrief/1.0"})
+        response=requests.get(feed_url,timeout=REQUEST_TIMEOUT,headers={"User-Agent":"IndiaIn5Stories/0.1"})
         response.raise_for_status()
         feed=feedparser.parse(response.content)
         cutoff=now-timedelta(hours=window_hours)
