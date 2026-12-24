@@ -119,7 +119,6 @@ def normalize_datetime(value):
 def editorial_eligibility(stories):
     """Fail closed before generation if the five-story episode is not publishable."""
     problems = []
-    used_states = {}
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     cutoff = now - timedelta(hours=24)
@@ -128,16 +127,8 @@ def editorial_eligibility(stories):
         article = item.article
         prefix = f"Story {position} (article {article.id})"
 
-        state = resolve_article_state(article)
-        if not state:
-            problems.append(f"{prefix}: no defensible Indian state; foreign/national/unknown locations cannot occupy a state slot.")
-        else:
-            key = state.casefold()
-            if key in used_states:
-                problems.append(f"{prefix}: duplicate state {state}; already used by story {used_states[key]}.")
-            else:
-                used_states[key] = position
-
+        # Geographic location is descriptive metadata, not a script-generation
+        # eligibility requirement. National, foreign and unknown locations are allowed.
         if article.duplicate_of_id is not None:
             problems.append(f"{prefix}: article is marked as a duplicate.")
 
