@@ -95,6 +95,18 @@ EXTRACTION_JSON_SCHEMA = {
     "additionalProperties": False
 }
 
+EXTRACTION_BATCH_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "results": {
+            "type": "array",
+            "items": EXTRACTION_JSON_SCHEMA
+        }
+    },
+    "required": ["results"],
+    "additionalProperties": False
+}
+
 
 CATEGORY_KEYWORDS = {
     "Government/Policy": [
@@ -693,141 +705,94 @@ Return this exact JSON shape:
 # =====================================================
 
 def extract_article_batch(articles: list[dict]) -> list[dict]:
-
+    """Extract a small batch in one constrained model call, then retry only bad rows."""
     if not articles:
         return []
 
-    raw_results = []
+    # Keep the prompt compact. These are the only source fields the model needs.
+    compact_articles = [
+        {
+            "title": str(article.get("title") or "")[:400],
+            "source": str(article.get("source") or "")[:100],
+            "summary": str(article.get("summary") or "")[:1200],
+            "url": str(article.get("url") or "")[:300],
+            "published_at": str(article.get("published_at") or "")[:40],
+            "latest_update_at": str(article.get("latest_update_at") or "")[:40],
+        }
+        for article in articles
+    ]
 
-    try:
-
-        batch_prompt = f"""
+    batch_prompt = f"""
 /no_think
+Extract the supplied Indian news articles. Return one result per input article,
+in the same order. Do not merge stories or omit articles.
 
-Extract information from every supplied Indian news article.
-
-Return exactly one JSON object per article.
-
-Use these fields:
-state, city, district, event_date, event_time,
-event_timezone, event_date_evidence, event_time_evidence,
-category, event_description, location_reason,
-extraction_confidence.
-
-Event date and time are OPTIONAL.
-Never invent missing information.
-
-Use only India's 28 states.
+Rules:
+- state: one of India's 28 states, or null. Never return a Union Territory.
+- city/district only when supported by the article; otherwise null.
+- event_date only when the event date is explicit (YYYY-MM-DD); never substitute publication date.
+- event_time and timezone only when explicitly reported. Indian local time uses Asia/Kolkata.
+- category must match the schema.
+- event_description and location_reason: one concise factual sentence each.
+- confidence must reflect evidence; never guess. Unknown values are null.
 
 ARTICLES:
-
-{json.dumps(articles, ensure_ascii=False, default=str)}
-
-Return ONLY this JSON structure:
-
-{{
-    "results": [
-        {{
-            "state": null,
-            "city": null,
-            "district": null,
-            "event_date": null,
-            "event_time": null,
-            "event_timezone": null,
-            "event_date_evidence": null,
-            "event_time_evidence": null,
-            "category": null,
-            "event_description": "",
-            "location_reason": "",
-            "extraction_confidence": 0.0
-        }}
-    ]
-}}
+{json.dumps(compact_articles, ensure_ascii=False, default=str)}
 """
 
+    raw_results = []
+    started = time.perf_counter()
+    try:
         response = client.chat(
             model=settings.OLLAMA_MODEL,
             think=False,
-            format="json",
+            format=EXTRACTION_BATCH_JSON_SCHEMA,
             options={
                 "temperature": 0,
                 "top_p": 0.8,
-                "repeat_penalty": 1.15,
+                "repeat_penalty": 1.2,
                 "num_ctx": 4096,
-                "num_predict": 2048,
+                # Three compact results should fit comfortably; schema bounds output.
+                "num_predict": min(1024, max(384, len(articles) * 256)),
             },
-            messages=[
-                {
-                    "role": "user",
-                    "content": batch_prompt,
-                }
-            ],
+            messages=[{"role": "user", "content": batch_prompt}],
         )
-
-        batch_data = extract_json(
-            response.message.content
-        )
-
+        batch_data = extract_json(response.message.content)
         results = batch_data.get("results", [])
-
-        if (
-            isinstance(results, list)
-            and len(results) == len(articles)
-        ):
-            raw_results = results
-
+        if isinstance(results, list):
+            # Preserve valid positional results. Missing/invalid rows alone
+            # are retried below; extra model rows are ignored.
+            raw_results = results[:len(articles)]
+        else:
+            raise ValueError("Batch response did not contain a results array.")
     except Exception as error:
-
-        print(
-            f"Batch extraction failed: {error}"
-        )
-
+        print(f"Batch extraction failed; using individual fallback: {error}", flush=True)
         raw_results = []
 
-    # Individual fallback.
-    if len(raw_results) != len(articles):
+    batch_elapsed = time.perf_counter() - started
+    print(
+        f"Extraction batch: {len(articles)} article(s), "
+        f"{len(raw_results)} result(s), {batch_elapsed:.2f}s",
+        flush=True,
+    )
 
-        raw_results = []
-
-        for article in articles:
-
-            try:
-
-                raw_results.append(
-                    call_extraction_model(article)
-                )
-
-            except Exception as error:
-
-                message = (
-                    "Extraction failed for "
-                    f"{article.get('title', 'unknown article')}: {error}"
-                )
-                print(message)
-
-                # Do not turn a failed model request into an apparently
-                # successful empty extraction. Leave the batch retryable.
-                raise RuntimeError(message) from error
-
-    # Validate each result independently. If a batch item is malformed or
-    # missing confidence, retry only that article instead of failing the
-    # entire batch or accepting a fabricated default.
     final_results = []
-
     for index, article in enumerate(articles):
-        raw_result = (
-            raw_results[index]
-            if index < len(raw_results)
-            else None
-        )
+        raw_result = raw_results[index] if index < len(raw_results) else None
 
         if not has_valid_extraction_confidence(raw_result):
+            retry_started = time.perf_counter()
             print(
-                f"Batch extraction result {index + 1} was invalid; "
+                f"Extraction row {index + 1}/{len(articles)} invalid or missing; "
                 "retrying this article individually.",
                 flush=True,
             )
             raw_result = call_extraction_model(article)
+            print(
+                f"Individual fallback {index + 1} completed in "
+                f"{time.perf_counter() - retry_started:.2f}s",
+                flush=True,
+            )
 
         if not has_valid_extraction_confidence(raw_result):
             raise ValueError(
