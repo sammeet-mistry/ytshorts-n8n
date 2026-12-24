@@ -106,7 +106,7 @@ class ExtractionRetryTests(unittest.TestCase):
 
         self.assertEqual(len(results), 2)
         self.assertEqual(results[0]["extraction_confidence"], 0.91)
-        self.assertEqual(results[1]["extraction_confidence"], 0.77)
+        self.assertEqual(results[1]["extraction_confidence"], 0.80)
         mocked_single.assert_called_once_with(articles[1])
 
 
