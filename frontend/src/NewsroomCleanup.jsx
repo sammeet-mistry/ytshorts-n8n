@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { Clock3, Trash2, ShieldCheck, LoaderCircle } from "lucide-react";
 import { previewOldNews, deleteOldNews } from "./services/api";
 import "./NewsroomCleanup.css";
