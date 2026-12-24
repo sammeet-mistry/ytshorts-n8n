@@ -458,19 +458,25 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
 
     for article, result in zip(articles, results):
 
-        article.state = result.get("state")
-        article.ai_state = result.get("state")
-        article.geo_scope = "state" if result.get("state") else "unknown"
-        article.detected_states = (
-            __import__("json").dumps([result.get("state")])
-            if result.get("state") else "[]"
-        )
+        extracted_state = result.get("state")
+        article.state = extracted_state or article.state
+        article.ai_state = extracted_state or article.ai_state
+        existing_states = []
+        try:
+            existing_states = __import__("json").loads(article.detected_states or "[]")
+        except (TypeError, ValueError):
+            existing_states = []
+        if extracted_state and extracted_state not in existing_states:
+            existing_states.append(extracted_state)
+        article.detected_states = __import__("json").dumps(existing_states)
+        if article.geo_scope in (None, "", "unknown") and extracted_state:
+            article.geo_scope = "state"
         article.location_status = (
             "ai_classified"
-            if result.get("state") and (result.get("extraction_confidence") or 0) >= 0.75
-            else "needs_review"
+            if extracted_state and (result.get("extraction_confidence") or 0) >= 0.75
+            else article.location_status or "needs_review"
         )
-        article.location_source = result.get("state_detection_method")
+        article.location_source = result.get("state_detection_method") or article.location_source
         article.city = result.get("city")
         article.district = result.get("district")
         article.category = result.get("category")
