@@ -62,14 +62,7 @@ export const searchNews = (filters = {}) => {
 
 export const getTopNews = () => request("/news/top?limit=20");
 
-<<<<<<< HEAD
 export const getTrendingArticles = () => request("/trending/articles?limit=200");
-=======
-export const getScoringProgress = () => request("/news/score/progress");
-export const getExtractionProgress = () => request("/news/extract/progress");
-export const stopScoring = () =>
-  request("/news/score/stop", { method: "POST" });
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
 
 export const getArticleAnalytics = (articleId) =>
   request(`/trending/analytics/${articleId}`);
@@ -98,6 +91,9 @@ export const getScoringProgress = () =>
 
 export const getExtractionProgress = () =>
   request("/news/extract/progress");
+
+export const stopScoring = () =>
+  request("/news/score/stop", { method: "POST" });
 
 export const collectNews = () =>
   request("/news/collect", { method: "POST" });
