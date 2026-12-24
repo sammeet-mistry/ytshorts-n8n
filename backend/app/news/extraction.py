@@ -134,41 +134,53 @@ def clean_optional_text(value: Any):
 
 
 def extract_json(content: str | None) -> dict:
-    if not content or not content.strip():
+    """
+    Parse one JSON object from an Ollama response.
+
+    Ollama's JSON mode normally returns clean JSON, but some model builds
+    may still include fences, a short preamble, or trailing text. Use the
+    JSON decoder to find a complete object rather than a greedy regex.
+    """
+    if not isinstance(content, str) or not content.strip():
         raise ValueError("The AI model returned an empty response.")
 
     cleaned = content.strip()
-
-    cleaned = re.sub(
-        r"^```(?:json)?\s*|\s*```$",
-        "",
-        cleaned,
-        flags=re.IGNORECASE,
-    )
+    cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r"^\s*```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```\s*$", "", cleaned)
 
     try:
         result = json.loads(cleaned)
-
         if isinstance(result, dict):
             return result
-
     except json.JSONDecodeError:
         pass
 
-    match = re.search(
-        r"\{.*\}",
-        cleaned,
-        flags=re.DOTALL,
-    )
-
-    if match:
-        result = json.loads(match.group(0))
-
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"\{", cleaned):
+        try:
+            result, _ = decoder.raw_decode(cleaned[match.start():])
+        except json.JSONDecodeError:
+            continue
         if isinstance(result, dict):
             return result
 
     raise ValueError(
-        "Could not parse valid JSON from the AI response."
+        "Could not parse a complete JSON object from the AI response. "
+        f"Response preview: {cleaned[:300]!r}"
+    )
+
+
+def has_valid_extraction_confidence(result: Any) -> bool:
+    """Return True only for a real numeric confidence in the 0..1 range."""
+    if not isinstance(result, dict):
+        return False
+
+    confidence = result.get("extraction_confidence")
+    return (
+        isinstance(confidence, (int, float))
+        and not isinstance(confidence, bool)
+        and 0 <= confidence <= 1
     )
 
 
@@ -531,8 +543,10 @@ Return ONLY valid JSON:
 
 def call_extraction_model(article: dict) -> dict:
     """
-    Make one compact, bounded Ollama request for this article.
-    Keep the prompt and output small to avoid Qwen repetition loops.
+    Extract one article with bounded retries.
+
+    A malformed response is retried; it is never silently converted into
+    an empty extraction or assigned an invented confidence score.
     """
     title = str(article.get("title") or "")[:400]
     summary = str(article.get("summary") or "")[:1200]
@@ -542,7 +556,7 @@ def call_extraction_model(article: dict) -> dict:
     prompt = f"""
 /no_think
 Extract facts from this Indian news article.
-Return ONLY one JSON object. No explanation.
+Return exactly one valid JSON object and nothing else.
 
 Rules:
 - state must be one of India's 28 states, or null. Never use a Union Territory.
@@ -553,6 +567,7 @@ Rules:
 - event_timezone should be Asia/Kolkata only when an explicit Indian local time is given.
 - category must be exactly one of: {", ".join(CATEGORIES)}
 - Keep event_description and location_reason to one short sentence.
+- extraction_confidence is a number from 0 to 1.
 - Never guess. Unknown values are null.
 
 Article title: {title}
@@ -560,7 +575,7 @@ Source: {source}
 URL: {url}
 Summary: {summary}
 
-JSON:
+Return this exact JSON shape:
 {{
   "state": null,
   "city": null,
@@ -577,22 +592,42 @@ JSON:
 }}
 """
 
-    response = client.chat(
-        model=settings.OLLAMA_MODEL,
-        think=False,
-        format="json",
-        options={
-            "temperature": 0,
-            "top_p": 0.7,
-            "top_k": 20,
-            "repeat_penalty": 1.25,
-            "num_ctx": 2048,
-            "num_predict": 256,
-        },
-        messages=[{"role": "user", "content": prompt}],
-    )
+    last_error = None
+    for attempt in range(1, 4):
+        try:
+            response = client.chat(
+                model=settings.OLLAMA_MODEL,
+                think=False,
+                format="json",
+                options={
+                    "temperature": 0,
+                    "top_p": 0.7,
+                    "top_k": 20,
+                    "repeat_penalty": 1.25,
+                    "num_ctx": 3072,
+                    "num_predict": 512,
+                },
+                messages=[{"role": "user", "content": prompt}],
+            )
+            result = extract_json(response.message.content)
+            if not has_valid_extraction_confidence(result):
+                raise ValueError(
+                    "The AI response has no numeric extraction_confidence "
+                    "between 0 and 1."
+                )
+            return result
+        except Exception as error:
+            last_error = error
+            print(
+                f"Extraction attempt {attempt}/3 failed for "
+                f"{title or 'untitled article'}: {error}",
+                flush=True,
+            )
 
-    return extract_json(response.message.content)
+    raise RuntimeError(
+        f"Extraction failed after 3 attempts for "
+        f"{title or 'untitled article'}: {last_error}"
+    ) from last_error
 
 
 # =====================================================
@@ -716,38 +751,32 @@ Return ONLY this JSON structure:
                 # successful empty extraction. Leave the batch retryable.
                 raise RuntimeError(message) from error
 
-    # Validate and return.
+    # Validate each result independently. If a batch item is malformed or
+    # missing confidence, retry only that article instead of failing the
+    # entire batch or accepting a fabricated default.
     final_results = []
 
     for index, article in enumerate(articles):
-
         raw_result = (
             raw_results[index]
             if index < len(raw_results)
-            else {}
+            else None
         )
 
-        if not isinstance(raw_result, dict):
-            raise ValueError(
-                f"Extraction result {index + 1} is not a JSON object."
+        if not has_valid_extraction_confidence(raw_result):
+            print(
+                f"Batch extraction result {index + 1} was invalid; "
+                "retrying this article individually.",
+                flush=True,
             )
+            raw_result = call_extraction_model(article)
 
-        confidence = raw_result.get("extraction_confidence")
-        if (
-            isinstance(confidence, bool)
-            or not isinstance(confidence, (int, float))
-            or not 0 <= confidence <= 1
-        ):
+        if not has_valid_extraction_confidence(raw_result):
             raise ValueError(
                 f"Extraction result {index + 1} has no valid "
                 "extraction_confidence between 0 and 1."
             )
 
-        final_results.append(
-            validate_extraction(
-                raw_result,
-                article,
-            )
-        )
+        final_results.append(validate_extraction(raw_result, article))
 
     return final_results
