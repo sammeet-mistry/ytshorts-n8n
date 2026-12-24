@@ -520,6 +520,51 @@ def validate_saved_script(script_text, position):
         raise RuntimeError(f"Saved voiceover has {len(words)} words; expected 42-120.")
     if f"STORY {position} OF 5" not in script_text:
         raise RuntimeError("Saved script has the wrong story position.")
+
+    visual_section = re.search(
+        r"VISUAL PLAN:\\s*(.*?)(?=\\nSOURCE:)",
+        script_text,
+        re.DOTALL,
+    )
+    if not visual_section:
+        raise RuntimeError("Saved script has no complete VISUAL PLAN section.")
+
+    visual_lines = [
+        line.strip()
+        for line in visual_section.group(1).splitlines()
+        if line.strip()
+    ]
+    if len(visual_lines) != 3:
+        raise RuntimeError("Saved script must contain exactly 3 visual timestamp ranges.")
+
+    slot_start = (position - 1) * 24
+    slot_end = position * 24
+    previous_end = slot_start
+    for line in visual_lines:
+        match = re.match(
+            r"^(\\d{2}):(\\d{2})-(\\d{2}):(\\d{2})\\s+—",
+            line,
+        )
+        if not match:
+            raise RuntimeError(
+                f"Saved visual timestamp is invalid: {line}. "
+                "Expected MM:SS-MM:SS."
+            )
+        start_seconds = int(match.group(1)) * 60 + int(match.group(2))
+        end_seconds = int(match.group(3)) * 60 + int(match.group(4))
+        if (
+            start_seconds != previous_end
+            or end_seconds - start_seconds != 8
+            or end_seconds > slot_end
+        ):
+            raise RuntimeError(
+                f"Saved visual timestamp range in '{line}' is out of order, "
+                "incorrectly timed, or outside its story slot."
+            )
+        previous_end = end_seconds
+
+    if previous_end != slot_end:
+        raise RuntimeError("Saved visual timestamps do not cover the full story slot.")
     return True
 
 
