@@ -66,6 +66,36 @@ STATE_ALIASES = {
     "West Bengal": ["west bengal", "west-bengal"],
 }
 
+EXTRACTION_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "state": {"type": ["string", "null"], "enum": INDIAN_STATES + [None]},
+        "city": {"type": ["string", "null"]},
+        "district": {"type": ["string", "null"]},
+        "event_date": {"type": ["string", "null"]},
+        "event_time": {"type": ["string", "null"]},
+        "event_timezone": {"type": ["string", "null"]},
+        "event_date_evidence": {"type": ["string", "null"]},
+        "event_time_evidence": {"type": ["string", "null"]},
+        "category": {"type": "string", "enum": CATEGORIES},
+        "event_description": {"type": "string"},
+        "location_reason": {"type": "string"},
+        "extraction_confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+        }
+    },
+    "required": [
+        "state", "city", "district", "event_date", "event_time",
+        "event_timezone", "event_date_evidence", "event_time_evidence",
+        "category", "event_description", "location_reason",
+        "extraction_confidence"
+    ],
+    "additionalProperties": False
+}
+
+
 CATEGORY_KEYWORDS = {
     "Government/Policy": [
         "government", "govt", "minister", "ministry", "policy",
@@ -629,15 +659,17 @@ Return this exact JSON shape:
             response = client.chat(
                 model=settings.OLLAMA_MODEL,
                 think=False,
-                format="json",
+                format=EXTRACTION_JSON_SCHEMA,
                 options=options,
                 messages=[{"role": "user", "content": prompt}],
             )
-            result = extract_json(response.message.content)
+            raw_content = response.message.content
+            result = extract_json(raw_content)
             if not has_valid_extraction_confidence(result):
                 raise ValueError(
                     "The AI response has no numeric extraction_confidence "
-                    "between 0 and 1."
+                    "between 0 and 1. "
+                    f"Response preview: {str(raw_content)[:500]!r}"
                 )
             return result
         except Exception as error:
