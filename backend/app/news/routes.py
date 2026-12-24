@@ -9,7 +9,7 @@ from fastapi import (
     HTTPException,
     Query
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from sqlalchemy import or_
 
 from app.database import get_database, SessionLocal
@@ -852,11 +852,12 @@ def delete_old_news(
 def _all_unprotected_news_query(db: Session):
     # Preserve articles used by an edition/script and both sides of
     # duplicate relationships so no foreign-key references are orphaned.
+    duplicate_article = aliased(NewsArticle)
     protected_reference = (
         exists().where(EpisodeStory.article_id == NewsArticle.id)
         | exists().where(StoryScript.article_id == NewsArticle.id)
-        | exists().where(NewsArticle.duplicate_of_id == NewsArticle.id)
-        | exists().where(NewsArticle.id == NewsArticle.duplicate_of_id)
+        | NewsArticle.duplicate_of_id.isnot(None)
+        | exists().where(duplicate_article.duplicate_of_id == NewsArticle.id)
     )
     return db.query(NewsArticle).filter(~protected_reference)
 
