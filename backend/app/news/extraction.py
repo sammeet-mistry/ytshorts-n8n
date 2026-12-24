@@ -2,6 +2,7 @@
 import json
 import re
 from datetime import date, time
+from time import perf_counter
 from typing import Any
 
 from app.ai.service import client
@@ -65,6 +66,48 @@ STATE_ALIASES = {
     "Uttarakhand": ["uttarakhand", "uttaranchal"],
     "West Bengal": ["west bengal", "west-bengal"],
 }
+
+EXTRACTION_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "state": {"type": ["string", "null"], "enum": INDIAN_STATES + [None]},
+        "city": {"type": ["string", "null"]},
+        "district": {"type": ["string", "null"]},
+        "event_date": {"type": ["string", "null"]},
+        "event_time": {"type": ["string", "null"]},
+        "event_timezone": {"type": ["string", "null"]},
+        "event_date_evidence": {"type": ["string", "null"]},
+        "event_time_evidence": {"type": ["string", "null"]},
+        "category": {"type": "string", "enum": CATEGORIES},
+        "event_description": {"type": "string"},
+        "location_reason": {"type": "string"},
+        "extraction_confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+        }
+    },
+    "required": [
+        "state", "city", "district", "event_date", "event_time",
+        "event_timezone", "event_date_evidence", "event_time_evidence",
+        "category", "event_description", "location_reason",
+        "extraction_confidence"
+    ],
+    "additionalProperties": False
+}
+
+EXTRACTION_BATCH_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "results": {
+            "type": "array",
+            "items": EXTRACTION_JSON_SCHEMA
+        }
+    },
+    "required": ["results"],
+    "additionalProperties": False
+}
+
 
 CATEGORY_KEYWORDS = {
     "Government/Policy": [
@@ -134,41 +177,53 @@ def clean_optional_text(value: Any):
 
 
 def extract_json(content: str | None) -> dict:
-    if not content or not content.strip():
+    """
+    Parse one JSON object from an Ollama response.
+
+    Ollama's JSON mode normally returns clean JSON, but some model builds
+    may still include fences, a short preamble, or trailing text. Use the
+    JSON decoder to find a complete object rather than a greedy regex.
+    """
+    if not isinstance(content, str) or not content.strip():
         raise ValueError("The AI model returned an empty response.")
 
     cleaned = content.strip()
-
-    cleaned = re.sub(
-        r"^```(?:json)?\s*|\s*```$",
-        "",
-        cleaned,
-        flags=re.IGNORECASE,
-    )
+    cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r"^\s*```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```\s*$", "", cleaned)
 
     try:
         result = json.loads(cleaned)
-
         if isinstance(result, dict):
             return result
-
     except json.JSONDecodeError:
         pass
 
-    match = re.search(
-        r"\{.*\}",
-        cleaned,
-        flags=re.DOTALL,
-    )
-
-    if match:
-        result = json.loads(match.group(0))
-
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"\{", cleaned):
+        try:
+            result, _ = decoder.raw_decode(cleaned[match.start():])
+        except json.JSONDecodeError:
+            continue
         if isinstance(result, dict):
             return result
 
     raise ValueError(
-        "Could not parse valid JSON from the AI response."
+        "Could not parse a complete JSON object from the AI response. "
+        f"Response preview: {cleaned[:300]!r}"
+    )
+
+
+def has_valid_extraction_confidence(result: Any) -> bool:
+    """Return True only for a real numeric confidence in the 0..1 range."""
+    if not isinstance(result, dict):
+        return False
+
+    confidence = result.get("extraction_confidence")
+    return (
+        isinstance(confidence, (int, float))
+        and not isinstance(confidence, bool)
+        and 0 <= confidence <= 1
     )
 
 
@@ -457,7 +512,7 @@ def build_prompt(article: dict):
     return f"""
 /no_think
 
-You are the information extraction engine for INDIA IN 5 STORIES.
+You are the information extraction engine for Publicnewsbrief.com.
 
 Your job is to extract useful information from a news article
 for an automated Indian news YouTube Shorts production system.
@@ -531,8 +586,10 @@ Return ONLY valid JSON:
 
 def call_extraction_model(article: dict) -> dict:
     """
-    Make one compact, bounded Ollama request for this article.
-    Keep the prompt and output small to avoid Qwen repetition loops.
+    Extract one article with bounded retries.
+
+    A malformed response is retried; it is never silently converted into
+    an empty extraction or assigned an invented confidence score.
     """
     title = str(article.get("title") or "")[:400]
     summary = str(article.get("summary") or "")[:1200]
@@ -542,7 +599,7 @@ def call_extraction_model(article: dict) -> dict:
     prompt = f"""
 /no_think
 Extract facts from this Indian news article.
-Return ONLY one JSON object. No explanation.
+Return exactly one valid JSON object and nothing else.
 
 Rules:
 - state must be one of India's 28 states, or null. Never use a Union Territory.
@@ -553,6 +610,7 @@ Rules:
 - event_timezone should be Asia/Kolkata only when an explicit Indian local time is given.
 - category must be exactly one of: {", ".join(CATEGORIES)}
 - Keep event_description and location_reason to one short sentence.
+- extraction_confidence is a number from 0 to 1.
 - Never guess. Unknown values are null.
 
 Article title: {title}
@@ -560,7 +618,7 @@ Source: {source}
 URL: {url}
 Summary: {summary}
 
-JSON:
+Return this exact JSON shape:
 {{
   "state": null,
   "city": null,
@@ -577,22 +635,70 @@ JSON:
 }}
 """
 
-    response = client.chat(
-        model=settings.OLLAMA_MODEL,
-        think=False,
-        format="json",
-        options={
+    # Change generation settings on each retry. Repeating the exact same
+    # Ollama request is unlikely to recover from a token-repeat abort.
+    retry_options = [
+        {
             "temperature": 0,
             "top_p": 0.7,
             "top_k": 20,
             "repeat_penalty": 1.25,
-            "num_ctx": 2048,
+            "num_ctx": 3072,
             "num_predict": 256,
         },
-        messages=[{"role": "user", "content": prompt}],
-    )
+        {
+            "temperature": 0.1,
+            "top_p": 0.8,
+            "top_k": 30,
+            "repeat_penalty": 1.35,
+            "repeat_last_n": 128,
+            "num_ctx": 3072,
+            "num_predict": 192,
+        },
+        {
+            "temperature": 0.2,
+            "top_p": 0.85,
+            "top_k": 40,
+            "repeat_penalty": 1.4,
+            "repeat_last_n": 128,
+            "num_ctx": 3072,
+            "num_predict": 160,
+        },
+    ]
 
-    return extract_json(response.message.content)
+    last_error = None
+    for attempt, options in enumerate(retry_options, start=1):
+        try:
+            response = client.chat(
+                model=settings.OLLAMA_MODEL,
+                think=False,
+                format=EXTRACTION_JSON_SCHEMA,
+                options=options,
+                messages=[{"role": "user", "content": prompt}],
+            )
+            raw_content = response.message.content
+            result = extract_json(raw_content)
+            if not has_valid_extraction_confidence(result):
+                raise ValueError(
+                    "The AI response has no numeric extraction_confidence "
+                    "between 0 and 1. "
+                    f"Response preview: {str(raw_content)[:500]!r}"
+                )
+            return result
+        except Exception as error:
+            last_error = error
+            print(
+                f"Extraction attempt {attempt}/3 failed for "
+                f"{title or 'untitled article'} "
+                f"(num_predict={options['num_predict']}, "
+                f"temperature={options['temperature']}): {error}",
+                flush=True,
+            )
+
+    raise RuntimeError(
+        f"Extraction failed after 3 attempts for "
+        f"{title or 'untitled article'}: {last_error}"
+    ) from last_error
 
 
 # =====================================================
@@ -600,26 +706,101 @@ JSON:
 # =====================================================
 
 def extract_article_batch(articles: list[dict]) -> list[dict]:
-    """
-    Extract articles independently. A failed article does not trigger
-    a second full-batch request or a second model attempt.
-    """
+    """Extract a small batch in one constrained model call, then retry only bad rows."""
+    if not articles:
+        return []
+
+    # Keep the prompt compact. These are the only source fields the model needs.
+    compact_articles = [
+        {
+            "title": str(article.get("title") or "")[:400],
+            "source": str(article.get("source") or "")[:100],
+            "summary": str(article.get("summary") or "")[:1200],
+            "url": str(article.get("url") or "")[:300],
+            "published_at": str(article.get("published_at") or "")[:40],
+            "latest_update_at": str(article.get("latest_update_at") or "")[:40],
+        }
+        for article in articles
+    ]
+
+    batch_prompt = f"""
+/no_think
+Extract the supplied Indian news articles. Return one result per input article,
+in the same order. Do not merge stories or omit articles.
+
+Rules:
+- state: one of India's 28 states, or null. Never return a Union Territory.
+- city/district only when supported by the article; otherwise null.
+- event_date only when the event date is explicit (YYYY-MM-DD); never substitute publication date.
+- event_time and timezone only when explicitly reported. Indian local time uses Asia/Kolkata.
+- category must match the schema.
+- event_description and location_reason: one concise factual sentence each.
+- confidence must reflect evidence; never guess. Unknown values are null.
+
+ARTICLES:
+{json.dumps(compact_articles, ensure_ascii=False, default=str)}
+"""
+
+    raw_results = []
+    started = perf_counter()
+    try:
+        response = client.chat(
+            model=settings.OLLAMA_MODEL,
+            think=False,
+            format=EXTRACTION_BATCH_JSON_SCHEMA,
+            options={
+                "temperature": 0,
+                "top_p": 0.8,
+                "repeat_penalty": 1.2,
+                "num_ctx": 4096,
+                # Three compact results should fit comfortably; schema bounds output.
+                "num_predict": min(1024, max(384, len(articles) * 256)),
+            },
+            messages=[{"role": "user", "content": batch_prompt}],
+        )
+        batch_data = extract_json(response.message.content)
+        results = batch_data.get("results", [])
+        if isinstance(results, list):
+            # Preserve valid positional results. Missing/invalid rows alone
+            # are retried below; extra model rows are ignored.
+            raw_results = results[:len(articles)]
+        else:
+            raise ValueError("Batch response did not contain a results array.")
+    except Exception as error:
+        print(f"Batch extraction failed; using individual fallback: {error}", flush=True)
+        raw_results = []
+
+    batch_elapsed = perf_counter() - started
+    print(
+        f"Extraction batch: {len(articles)} article(s), "
+        f"{len(raw_results)} result(s), {batch_elapsed:.2f}s",
+        flush=True,
+    )
+
     final_results = []
+    for index, article in enumerate(articles):
+        raw_result = raw_results[index] if index < len(raw_results) else None
 
-    for article in articles:
-        title = str(article.get("title") or "unknown article")
-
-        try:
-            raw_result = call_extraction_model(article)
-        except Exception as error:
+        if not has_valid_extraction_confidence(raw_result):
+            retry_started = perf_counter()
             print(
-                f"Extraction skipped for '{title[:120]}': {error}",
+                f"Extraction row {index + 1}/{len(articles)} invalid or missing; "
+                "retrying this article individually.",
                 flush=True,
             )
-            raw_result = {}
+            raw_result = call_extraction_model(article)
+            print(
+                f"Individual fallback {index + 1} completed in "
+                f"{perf_counter() - retry_started:.2f}s",
+                flush=True,
+            )
 
-        final_results.append(
-            validate_extraction(raw_result, article)
-        )
+        if not has_valid_extraction_confidence(raw_result):
+            raise ValueError(
+                f"Extraction result {index + 1} has no valid "
+                "extraction_confidence between 0 and 1."
+            )
+
+        final_results.append(validate_extraction(raw_result, article))
 
     return final_results

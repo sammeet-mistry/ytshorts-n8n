@@ -220,7 +220,7 @@ def build_scoring_prompt(articles: list) -> str:
     return f"""
 /no_think
 
-You are the priority-scoring engine for INDIA IN 5 STORIES.
+You are the priority-scoring engine for Publicnewsbrief.com.
 
 Score each supplied Indian news article independently.
 

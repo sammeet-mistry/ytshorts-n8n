@@ -1,6 +1,6 @@
 
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
 
 async function request(path, options = {}) {
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -38,7 +38,33 @@ async function request(path, options = {}) {
 
 export const getNewsStats = () => request("/news/stats");
 
+export const previewOldNews = (hours) =>
+  request(`/news/cleanup/preview?hours=${hours}`);
+
+export const deleteOldNews = (hours) =>
+  request(`/news/cleanup?hours=${hours}`, {
+    method: "DELETE",
+  });
+
+export const previewDeleteAllNews = () =>
+  request("/news/cleanup/all/preview");
+
+export const deleteAllUnlinkedNews = () =>
+  request("/news/cleanup/all", { method: "DELETE" });
+
 export const getArticles = () => request("/news/?limit=200");
+
+export const searchNews = (filters = {}) => {
+  const params = new URLSearchParams();
+
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim() !== "") {
+      params.set(key, String(value).trim());
+    }
+  });
+
+  return request(`/news/search?${params.toString()}`);
+};
 
 export const getTopNews = () => request("/news/top?limit=20");
 
@@ -46,6 +72,21 @@ export const getTrendingArticles = () => request("/trending/articles?limit=200")
 
 export const getArticleAnalytics = (articleId) =>
   request(`/trending/analytics/${articleId}`);
+
+ // ==================================================
+ // LOCATION INTELLIGENCE
+ // ==================================================
+
+ export const getLocationStats = () => request("/locations/stats");
+
+ export const getLocationReview = (status = "needs_review") =>
+   request(`/locations/review?status=${encodeURIComponent(status)}&limit=200`);
+
+ export const updateArticleLocation = (articleId, payload) =>
+   request(`/locations/articles/${articleId}`, {
+     method: "PATCH",
+     body: JSON.stringify(payload),
+   });
 
 // ==================================================
 // SCORING AND EXTRACTION
@@ -56,6 +97,9 @@ export const getScoringProgress = () =>
 
 export const getExtractionProgress = () =>
   request("/news/extract/progress");
+
+export const stopScoring = () =>
+  request("/news/score/stop", { method: "POST" });
 
 export const collectNews = () =>
   request("/news/collect", { method: "POST" });
@@ -144,6 +188,12 @@ export const generateScripts = (episodeId) =>
     method: "POST",
   });
 
+export const generateScriptsBatch = (episodeIds) =>
+  request("/scripts/generate-batch", {
+    method: "POST",
+    body: JSON.stringify({ episode_ids: episodeIds }),
+  });
+
 export const saveScript = (scriptId, scriptText) =>
   request(`/scripts/${scriptId}`, {
     method: "PUT",
@@ -151,3 +201,18 @@ export const saveScript = (scriptId, scriptText) =>
       script_text: scriptText,
     }),
   });
+
+
+export const deleteEpisode = (episodeId) =>
+  request(`/selection/episodes/${episodeId}`, { method: "DELETE" });
+
+
+export const getCollectionOptions = () => request("/news/collection/options");
+export const previewCollection = (payload) => request("/news/collection/preview", {
+  method: "POST",
+  body: JSON.stringify(payload),
+});
+export const runFilteredCollection = (payload) => request("/news/collection/run", {
+  method: "POST",
+  body: JSON.stringify(payload),
+});

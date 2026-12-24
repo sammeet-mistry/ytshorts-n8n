@@ -1,0 +1,30 @@
+.location-review-page { display:flex; flex-direction:column; gap:20px; }
+.location-stats { margin-bottom:2px; }
+.location-review-toolbar { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px; }
+.location-review-toolbar p { margin:5px 0 0; color:#777; font-size:13px; }
+.location-review-toolbar select { min-width:190px; }
+.location-review-list { display:grid; gap:16px; }
+.location-review-card { padding:20px; }
+.location-card-heading,.location-card-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.location-article-id { font-size:11px; font-weight:800; letter-spacing:1px; color:#777; }
+.location-status { border:1px solid #ddd; border-radius:20px; padding:5px 10px; font-size:11px; text-transform:capitalize; }
+.location-status-needs_review,.location-status-pending { background:#fff4e5; border-color:#f2d4a8; }
+.location-status-ai_classified { background:#eef4ff; border-color:#cbdaf5; }
+.location-status-manually_verified { background:#eff8f0; border-color:#c9e4ce; }
+.location-review-card h3 { margin:12px 0 5px; font-size:17px; line-height:1.4; }
+.location-article-meta,.location-summary { color:#777; font-size:12px; line-height:1.6; }
+.location-summary { margin:10px 0; }
+.location-evidence { background:#f7f7f7; border-radius:9px; padding:12px; font-size:12px; line-height:1.6; margin:14px 0; }
+.location-evidence p { margin:5px 0 0; }
+.location-edit-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.location-edit-grid label { display:flex; flex-direction:column; gap:7px; font-size:12px; font-weight:700; }
+.location-edit-grid input,.location-edit-grid select,.location-review-toolbar select { min-height:40px; border:1px solid #ddd; border-radius:8px; padding:8px 10px; background:#fff; }
+.location-wide-field { grid-column:1/-1; }
+.location-card-actions { margin-top:16px; }
+.location-card-actions a { display:inline-flex; align-items:center; gap:6px; font-size:12px; }
+.location-empty { padding:28px; text-align:center; }
+@media(max-width:700px) {
+ .location-review-toolbar,.location-card-actions { align-items:stretch; flex-direction:column; }
+ .location-edit-grid { grid-template-columns:1fr; }
+ .location-wide-field { grid-column:auto; }
+}

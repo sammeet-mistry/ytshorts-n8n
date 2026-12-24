@@ -1,9 +1,11 @@
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import inspect, text
 
 from app.config import settings
 from app.database import Base, engine
+from app.database_migrations import migrate_episode_date_uniqueness
 
 # Import all database models before creating tables.
 from app.news.models import (
@@ -25,10 +27,28 @@ from app.news.selection_routes import (
 from app.news.scripts_routes import router as scripts_router
 from app.news.trending_routes import router as trending_router
 from app.news.trending_analytics import router as trending_analytics_router
+from app.news.location_routes import router as location_router
+from app.news.collection_routes import router as collection_router
 
 
-# Create any missing database tables.
+# Create missing tables and safely add classification columns to older SQLite databases.
 Base.metadata.create_all(bind=engine)
+# Allow multiple independent editions on the same calendar date.
+migrate_episode_date_uniqueness(engine)
+with engine.begin() as connection:
+    columns = {column["name"] for column in inspect(engine).get_columns("news_articles")}
+    additions = {
+        "geo_scope": "VARCHAR(30) NOT NULL DEFAULT 'unknown'",
+        "detected_states": "TEXT",
+        "ai_state": "VARCHAR(100)",
+        "location_status": "VARCHAR(30) NOT NULL DEFAULT 'pending'",
+        "location_source": "VARCHAR(30)",
+        "location_reviewed_at": "DATETIME",
+        "location_review_note": "TEXT",
+    }
+    for column_name, column_type in additions.items():
+        if column_name not in columns:
+            connection.execute(text(f"ALTER TABLE news_articles ADD COLUMN {column_name} {column_type}"))
 
 
 app = FastAPI(
@@ -51,7 +71,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 # Register application routers.
 app.include_router(ai_router)
@@ -61,13 +85,15 @@ app.include_router(selection_router)
 app.include_router(scripts_router)
 app.include_router(trending_router)
 app.include_router(trending_analytics_router)
+app.include_router(location_router)
+app.include_router(collection_router)
 
 
 @app.get("/")
 def home():
     return {
         "application": settings.APP_NAME,
-        "message": "Welcome to India in 5 Stories",
+        "message": "Welcome to Publicnewsbrief.com",
         "status": "running",
         "version": "0.7.0"
     }

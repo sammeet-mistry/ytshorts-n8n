@@ -1,10 +1,9 @@
-
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUp, BarChart3,
-  CheckCircle2, ChevronRight, Clock3, Database, FileCheck2,
-  Globe2, LayoutDashboard, LoaderCircle, Menu, Newspaper,
-  Play, RefreshCw, Search, Settings, ShieldCheck, Sparkles,
+  Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUp,
+  CheckCircle2, ChevronRight, Database, FileCheck2,
+  LayoutDashboard, LoaderCircle, Menu, Newspaper,
+  Play, RefreshCw, Search, Settings, ShieldCheck, Sparkles, MapPinned,
   SquareStop, Video, X
 } from "lucide-react";
 
@@ -12,19 +11,27 @@ import {
   getArticles, getCandidates, getEventGroups, getNewsStats,
   getScoringProgress, getExtractionProgress, getTopNews,
   collectNews, startScoring, startExtraction, analyzeEvents,
-  stopExtraction, getSelectionCandidates, saveEpisodeDraft,
-  approveEpisode, getScripts, generateScripts, saveScript,
-  getEpisode, getEpisodes, generateEpisode, getTrendingArticles, getArticleAnalytics
+  stopExtraction, stopScoring, getSelectionCandidates, saveEpisodeDraft,
+  approveEpisode, getEpisodes, generateEpisode, getTrendingArticles,
+  getArticleAnalytics, searchNews
 } from "./services/api";
 
 import "./App.css";
+import NewsroomCleanup from "./NewsroomCleanup";
+import ScriptStudio from "./ScriptStudio";
+import EpisodeManagement from "./EpisodeManagement";
+import LocationReview from "./LocationReview";
+import CollectionStudio from "./CollectionStudio";
 
 const navigation = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "newsroom", label: "Newsroom", icon: Newspaper },
+  { id: "collection", label: "Collection Studio", icon: ArrowDownToLine },
   { id: "trending", label: "Trending intelligence", icon: Activity },
   { id: "verification", label: "Verification", icon: ShieldCheck },
+  { id: "locations", label: "Location intelligence", icon: MapPinned },
   { id: "selection", label: "Story selection", icon: FileCheck2 },
+  { id: "episodes", label: "Episode management", icon: Database },
   { id: "studio", label: "Video studio", icon: Video },
 ];
 
@@ -49,6 +56,7 @@ function Status({ value }) {
     completed: "success",
     verified: "success",
     ready: "success",
+    auto_verified: "success",
     running: "running",
     failed: "danger",
     stopped: "warning",
@@ -77,9 +85,16 @@ function StatCard({ label, value, detail, icon: Icon }) {
 }
 
 function ProgressCard({ title, progress, description }) {
-  const running = progress?.status === "running";
   const failed = progress?.status === "failed";
-
+  const hasProgressPercent =
+    progress?.progress_percent !== null &&
+    progress?.progress_percent !== undefined &&
+    Number.isFinite(Number(progress.progress_percent));
+  const percent = hasProgressPercent
+    ? Math.max(0, Math.min(100, Number(progress.progress_percent)))
+    : progress?.status === "completed" ? 100 : 0;
+  const processed = progress?.total_scored ?? progress?.total_extracted ?? 0;
+  const remaining = progress?.remaining_unscored ?? progress?.remaining_unextracted;
   return (
     <article className="panel progress-card">
       <div className="panel-heading">
@@ -91,22 +106,15 @@ function ProgressCard({ title, progress, description }) {
       </div>
 
       <div className="progress-numbers">
-        <strong>
-          {progress?.total_scored ?? progress?.total_extracted ?? 0}
-        </strong>
-        <span>processed this run</span>
+        <strong>{processed}</strong>
+        <span>processed this run · {percent.toFixed(1)}%</span>
       </div>
 
       <div className="progress-track">
         <div
           className={`progress-fill ${failed ? "progress-failed" : ""}`}
           style={{
-            width:
-              progress?.status === "completed"
-                ? "100%"
-                : running
-                  ? "45%"
-                  : "0%",
+            width: String(percent) + "%",
           }}
         />
       </div>
@@ -114,9 +122,7 @@ function ProgressCard({ title, progress, description }) {
       <div className="progress-footer">
         <span>{progress?.batches_completed ?? 0} batches completed</span>
         <span>
-          {progress?.remaining_unscored ??
-            progress?.remaining_unextracted ??
-            "—"} remaining
+          {remaining ?? "—"} remaining
         </span>
       </div>
 
@@ -141,7 +147,6 @@ export default function App() {
   const [stats, setStats] = useState(null);
   const [articles, setArticles] = useState([]);
   const [trendingArticles, setTrendingArticles] = useState([]);
-  const [trendingInfo, setTrendingInfo] = useState(null);
   const [articleAnalytics, setArticleAnalytics] = useState({});
   const [analyticsLoading, setAnalyticsLoading] = useState({});
   const [topNews, setTopNews] = useState([]);
@@ -153,6 +158,9 @@ export default function App() {
   const [currentEpisode, setCurrentEpisode] = useState(null);
 
   const [search, setSearch] = useState("");
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchTotal, setSearchTotal] = useState(0);
+  const [searchLoading, setSearchLoading] = useState(false);
   const [busy, setBusy] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -202,7 +210,6 @@ export default function App() {
     const trendingResult = results[8];
     if (trendingResult.status === "fulfilled") {
       setTrendingArticles(trendingResult.value.articles || []);
-      setTrendingInfo(trendingResult.value);
     }
 
     const episodeResult = results[7];
@@ -242,11 +249,60 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    refreshData();
+    const initialTimer = setTimeout(refreshData, 0);
     const timer = setInterval(refreshData, 5000);
-
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(timer);
+    };
   }, [refreshData]);
+
+  useEffect(() => {
+    if (activeTab !== "newsroom") return undefined;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setSearchLoading(true);
+      try {
+        const result = await searchNews({
+          q: search,
+          limit: 50,
+          offset: 0,
+        });
+
+        if (!cancelled) {
+          setSearchResults(result.articles || []);
+          setSearchTotal(result.total || 0);
+        }
+      } catch {
+        if (!cancelled) {
+          // Keep the existing newsroom usable if the new search endpoint
+          // is unavailable during a staged deployment.
+          const term = search.trim().toLowerCase();
+          const fallback = articles.filter((article) =>
+            [
+              article.title,
+              article.summary,
+              article.source,
+              article.state,
+              article.city,
+              article.district,
+              article.category,
+            ].some((value) => String(value || "").toLowerCase().includes(term))
+          );
+          setSearchResults(fallback);
+          setSearchTotal(fallback.length);
+        }
+      } finally {
+        if (!cancelled) setSearchLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeTab, search, articles]);
 
   useEffect(() => {
     const handleScroll = () => setShowScrollTop(window.scrollY > 420);
@@ -298,15 +354,7 @@ export default function App() {
     }
   }
 
-  const filteredArticles = articles.filter((article) => {
-    const term = search.toLowerCase();
-
-    return (
-      (article.title || "").toLowerCase().includes(term) ||
-      (article.source || "").toLowerCase().includes(term) ||
-      (article.state || "").toLowerCase().includes(term)
-    );
-  });
+  const filteredArticles = searchResults;
 
   const pageTitle =
     navigation.find((item) => item.id === activeTab)?.label ||
@@ -355,7 +403,7 @@ export default function App() {
           <div className="edition-card">
             <div className="edition-label">DAILY EDITION</div>
             <div className="edition-number">05 <span>/ 05</span></div>
-            <p>Five stories. Five states. One day.</p>
+            <p>Five stories. One daily edition.</p>
           </div>
 
           <button
@@ -440,13 +488,7 @@ export default function App() {
                 <button
                   className="button button-primary"
                   disabled={!!busy}
-                  onClick={() =>
-                    runAction(
-                      "collect",
-                      collectNews,
-                      "News collection completed."
-                    )
-                  }
+                  onClick={() => setActiveTab("collection")}
                 >
                   {busy === "collect"
                     ? <LoaderCircle className="spin" size={17} />
@@ -545,7 +587,7 @@ export default function App() {
                   <div className="workflow-action-icon"><ShieldCheck /></div>
                   <div className="workflow-action-copy">
                     <strong>Analyse verification</strong>
-                    <span>Group related reports and find corroboration.</span>
+                    <span>Group related reports and compare publisher domains.</span>
                   </div>
                   <button
                     className="button button-secondary"
@@ -561,7 +603,22 @@ export default function App() {
                     <Play size={15} /> Analyse
                   </button>
                 </div>
-
+                {scoring?.status === "running" && (
+                  <div className="workflow-action">
+                    <div className="workflow-action-icon"><SquareStop /></div>
+                    <div className="workflow-action-copy">
+                      <strong>Stop scoring</strong>
+                      <span>Finish the current batch before stopping.</span>
+                    </div>
+                    <button
+                      className="button button-danger"
+                      disabled={!!busy}
+                      onClick={() => runAction("stop-scoring", stopScoring, "Scoring stop requested.")}
+                    >
+                      <SquareStop size={15} /> Stop
+                    </button>
+                  </div>
+                )}
                 {extraction?.status === "running" && (
                   <div className="workflow-action">
                     <div className="workflow-action-icon"><SquareStop /></div>
@@ -603,6 +660,8 @@ export default function App() {
             </>
           )}
 
+          {activeTab === "collection" && <CollectionStudio onComplete={refreshData} />}
+
           {activeTab === "newsroom" && (
             <>
               <div className="welcome-row">
@@ -623,9 +682,11 @@ export default function App() {
                     )
                   }
                 >
-                  <ArrowDownToLine size={17} /> Collect news
+                  <ArrowDownToLine size={17} /> Configure collection
                 </button>
               </div>
+
+              <NewsroomCleanup onComplete={refreshData} />
 
               <div className="toolbar">
                 <div className="search-box">
@@ -633,17 +694,17 @@ export default function App() {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search title, source or state..."
+                    placeholder="Search headlines, events, people, organisations, locations or topics..."
                   />
                 </div>
                 <span className="result-count">
-                  {filteredArticles.length} articles
+                  {searchLoading ? "Searching…" : `${searchTotal} matching articles`}
                 </span>
               </div>
 
               <div className="panel table-panel">
-                {loading ? (
-                  <EmptyState message="Loading articles..." />
+                {loading || searchLoading && filteredArticles.length === 0 ? (
+                  <EmptyState message="Searching your news database..." />
                 ) : filteredArticles.length === 0 ? (
                   <EmptyState message="No matching articles found." />
                 ) : (
@@ -682,7 +743,6 @@ export default function App() {
               </div>
             </>
           )}
-
 
           {activeTab === "trending" && (
             <>
@@ -760,8 +820,7 @@ export default function App() {
                   <div className="eyebrow">EVENT VALIDATION</div>
                   <h2>Verification centre</h2>
                   <p>
-                    Inspect event groups and independent-source
-                    corroboration candidates.
+                    Inspect event groups and publisher-domain corroboration signals.
                   </p>
                 </div>
                 <button
@@ -790,9 +849,9 @@ export default function App() {
                   icon={Database}
                 />
                 <StatCard
-                  label="Corroboration candidates"
+                  label="Publisher corroboration candidates"
                   value={candidates.length}
-                  detail="Awaiting editorial review"
+                  detail="Automated evidence review"
                   icon={CheckCircle2}
                 />
               </div>
@@ -806,7 +865,7 @@ export default function App() {
 
               {candidates.length === 0 ? (
                 <div className="panel">
-                  <EmptyState message="No corroboration candidates are currently available." />
+                  <EmptyState message="No publisher corroboration candidates are currently available." />
                 </div>
               ) : (
                 <div className="verification-list">
@@ -857,7 +916,7 @@ export default function App() {
                     >
                       <div className="verification-card-top">
                         <Status value={group.verification_status} />
-                        <span>{group.source_count ?? 0} corroborating sources</span>
+                        <span>{group.source_count ?? 0} publisher domains</span>
                       </div>
                       <h3>{group.title || "Event group"}</h3>
                       <p>
@@ -901,8 +960,7 @@ export default function App() {
                   <div className="eyebrow">EDITORIAL PRIORITISATION</div>
                   <h2>Story selection</h2>
                   <p>
-                    Automatically select the five strongest eligible stories,
-                    one per state, or manually curate an episode.
+                    Automatically select the five strongest eligible stories, or manually curate an episode.
                   </p>
                 </div>
 
@@ -984,9 +1042,7 @@ export default function App() {
                     <div className="notice-panel">
                       <AlertCircle size={18} />
                       <span>
-                        Not enough stories passed all freshness, evidence,
-                        verification, confidence and five-distinct-state
-                        checks. No weak stories have been added.
+                        Not enough stories passed the freshness, evidence, verification and confidence checks. No weak stories have been added.
                       </span>
                     </div>
                   )}
@@ -1025,9 +1081,13 @@ export default function App() {
             </>
           )}
 
-          {activeTab === "studio" && (
-            <ScriptStudio />
-          )}
+          {activeTab === "locations" && <LocationReview />}
+          {activeTab === "studio" && <ScriptStudio />}
+
+          {activeTab === "episodes" && <EpisodeManagement onOpenStudio={(id) => {
+            window.sessionStorage.setItem("publicnewsbrief_episode_id", String(id));
+            setActiveTab("studio");
+          }} />}
 
           {activeTab === "settings" && (
             <div className="settings-page">
@@ -1064,7 +1124,7 @@ export default function App() {
 
         <footer className="main-footer">
           <span>Publicnewsbrief.com</span>
-          <span>5 STATES · 5 STORIES · 1 DAY</span>
+          <span>5 STORIES · 1 DAILY EDITION</span>
         </footer>
 
         {showScrollTop && (
@@ -1133,10 +1193,10 @@ function SelectionWorkspace({ onOpenStudio }) {
 
   const refresh = useCallback(async () => {
     try {
-      const data = await getSelectionCandidates();
-      setItems(data.candidates || []);
+      const candidateData = await getSelectionCandidates();
+      setItems(candidateData.candidates || []);
     } catch (e) {
-      setError(e.message);
+      setError(e.message || "Unable to load selection candidates.");
     }
   }, []);
 
@@ -1155,31 +1215,35 @@ function SelectionWorkspace({ onOpenStudio }) {
   };
 
   const createDraft = async () => {
+    if (!selected.length || busy) return;
     setBusy(true);
     setError("");
     setMessage("");
-
     try {
       const result = await saveEpisodeDraft(selected);
-      setEpisode(result.episode);
-      setMessage(result.message);
+      setEpisode(result.episode || null);
+      setMessage(result.message || "Episode draft created.");
+      setSelected([]);
+      await refresh();
     } catch (e) {
-      setError(e.message);
+      setError(e.message || "Unable to create episode draft.");
     } finally {
       setBusy(false);
     }
   };
 
-  const approve = async () => {
+  const approve = async (id) => {
+    if (busy) return;
     setBusy(true);
     setError("");
-
+    setMessage("");
     try {
-      const result = await approveEpisode(episode.id);
-      setEpisode(result.episode);
-      setMessage(result.message);
+      const result = await approveEpisode(id);
+      setEpisode(result.episode || null);
+      setMessage(result.message || "Episode approved.");
+      await refresh();
     } catch (e) {
-      setError(e.message);
+      setError(e.message || "Unable to approve episode.");
     } finally {
       setBusy(false);
     }
@@ -1190,18 +1254,14 @@ function SelectionWorkspace({ onOpenStudio }) {
       <div className="panel selection-toolbar">
         <div>
           <strong>{selected.length}/5 stories selected</strong>
-          <p>
-            Choose up to five extracted stories. The episode requires
-            five different states.
-          </p>
+          <p>Each episode is saved separately. You can create multiple episodes on the same date; each keeps its own stories and scripts.</p>
         </div>
-
         <button
           className="button button-primary"
-          disabled={busy || selected.length !== 5}
+          disabled={busy || selected.length < 1}
           onClick={createDraft}
         >
-          {busy ? "Saving…" : "Create episode draft"}
+          {busy ? "Saving…" : "Create new episode"}
         </button>
       </div>
 
@@ -1212,9 +1272,8 @@ function SelectionWorkspace({ onOpenStudio }) {
         <div className="panel selection-toolbar">
           <div>
             <strong>Episode #{episode.id} · {episode.status}</strong>
-            <p>{episode.selected_count}/5 stories in this draft.</p>
+            <p>{episode.selected_count ?? episode.stories?.length ?? 0}/5 stories.</p>
           </div>
-
           {episode.status === "ready" ? (
             <button
               className="button button-primary"
@@ -1226,7 +1285,7 @@ function SelectionWorkspace({ onOpenStudio }) {
             <button
               className="button button-primary"
               disabled={busy || episode.selected_count !== 5}
-              onClick={approve}
+              onClick={() => approve(episode.id)}
             >
               Approve episode
             </button>
@@ -1234,16 +1293,20 @@ function SelectionWorkspace({ onOpenStudio }) {
         </div>
       )}
 
+      <div className="section-heading section-heading-spaced">
+        <div>
+          <h2>Available stories</h2>
+          <p>Select up to five distinct stories for a new episode.</p>
+        </div>
+      </div>
+
       <div className="selection-list">
         {items.map((item) => {
           const chosen = selected.includes(item.id);
           const disabled = !chosen && selected.length >= 5;
-
           return (
             <article
-              className={`panel selection-card ${
-                chosen ? "selection-card-chosen" : ""
-              }`}
+              className={`panel selection-card ${chosen ? "selection-card-chosen" : ""}`}
               key={item.id}
             >
               <label className="selection-check">
@@ -1254,27 +1317,17 @@ function SelectionWorkspace({ onOpenStudio }) {
                   onChange={() => toggle(item)}
                 />
               </label>
-
               <div className="selection-card-main">
                 <div className="selection-card-meta">
                   <span>#{item.id}</span>
                   <span>{item.importance_score ?? "—"}/100</span>
                   <span>{item.verification_status || "unverified"}</span>
                 </div>
-
-                <a href={item.url} target="_blank" rel="noreferrer">
-                  {item.title}
-                </a>
-
-                <p>
-                  {[item.source, item.city, item.state, item.category]
-                    .filter(Boolean).join(" · ")}
-                </p>
-
+                <a href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
+                <p>{[item.source, item.city, item.state, item.category].filter(Boolean).join(" · ")}</p>
                 {!item.eligible_for_selection && (
                   <small className="eligibility-reasons">
-                    AI review warning:{" "}
-                    {(item.eligibility_reasons || []).join("; ")}.
+                    AI review warning: {(item.eligibility_reasons || []).join("; ")}.
                   </small>
                 )}
               </div>
@@ -1288,204 +1341,6 @@ function SelectionWorkspace({ onOpenStudio }) {
           <EmptyState message="No extracted candidate stories yet. Run extraction and verification, then refresh this page." />
         </div>
       )}
-    </div>
-  );
-}
-
-function ScriptStudio() {
-  const [episodeId, setEpisodeId] = useState(
-    () => window.sessionStorage.getItem("publicnewsbrief_episode_id") || ""
-  );
-  const [episode, setEpisode] = useState(null);
-  const [scripts, setScripts] = useState([]);
-  const [active, setActive] = useState(null);
-  const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-
-  const load = async () => {
-    setBusy(true);
-    setError("");
-    setMessage("");
-
-    try {
-      const ep = await getEpisode(Number(episodeId));
-      setEpisode(ep);
-
-      const data = await getScripts(Number(episodeId));
-      const loadedScripts = data.scripts || [];
-
-      setScripts(loadedScripts);
-      setActive(loadedScripts[0] || null);
-      setDraft(loadedScripts[0]?.script_text || "");
-    } catch (e) {
-      setError(e.message);
-      setEpisode(null);
-      setScripts([]);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const generate = async () => {
-    setBusy(true);
-    setError("");
-    setMessage("");
-
-    try {
-      const result = await generateScripts(Number(episodeId));
-      const generated = result.scripts || [];
-
-      setScripts(generated);
-      setActive(generated[0] || null);
-      setDraft(generated[0]?.script_text || "");
-      setMessage(result.message || "Scripts generated.");
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const save = async () => {
-    if (!active) return;
-
-    setBusy(true);
-    setError("");
-
-    try {
-      const result = await saveScript(active.id, draft);
-      const savedScript = result.script;
-
-      setScripts((old) =>
-        old.map((item) =>
-          item.id === active.id ? savedScript : item
-        )
-      );
-
-      setActive(savedScript);
-      setMessage(result.message || "Script saved.");
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="script-studio">
-      <div className="welcome-row">
-        <div>
-          <div className="eyebrow">AI CONTENT PRODUCTION</div>
-          <h2>Script Studio</h2>
-          <p>Generate, review and edit individual news scripts.</p>
-        </div>
-      </div>
-
-      <div className="panel selection-toolbar">
-        <div className="script-episode-input">
-          <label>Episode ID</label>
-          <input
-            value={episodeId}
-            onChange={(e) => setEpisodeId(e.target.value)}
-            placeholder="Enter episode ID"
-            type="number"
-            min="1"
-          />
-        </div>
-
-        <button
-          className="button button-secondary"
-          disabled={busy || !episodeId}
-          onClick={load}
-        >
-          Load episode
-        </button>
-
-        <button
-          className="button button-primary"
-          disabled={busy || episode?.status !== "ready"}
-          onClick={generate}
-        >
-          {busy ? "Working…" : "Generate scripts"}
-        </button>
-      </div>
-
-      {episode && (
-        <div className="panel script-status">
-          <strong>Episode #{episode.id}</strong>
-          <Status value={episode.status} />
-          <span>
-            {episode.selected_count}/5 stories · {scripts.length} scripts saved
-          </span>
-        </div>
-      )}
-
-      {message && <div className="alert alert-success">{message}</div>}
-      {error && <div className="alert alert-error">{error}</div>}
-
-      <div className="script-layout">
-        <div className="panel script-list">
-          <h3>Episode scripts ({scripts.length})</h3>
-
-          {scripts.map((item) => (
-            <button
-              className={`script-list-item ${
-                active?.id === item.id ? "active" : ""
-              }`}
-              key={item.id}
-              onClick={() => {
-                setActive(item);
-                setDraft(item.script_text);
-              }}
-            >
-              <strong>{item.title}</strong>
-              <small>{item.state || item.source}</small>
-            </button>
-          ))}
-
-          {!scripts.length && (
-            <EmptyState message="Load an approved episode, then generate its scripts." />
-          )}
-        </div>
-
-        <div className="panel script-editor">
-          {active ? (
-            <>
-              <div className="script-editor-heading">
-                <div>
-                  <h3>{active.title}</h3>
-                  <p>{active.source} · {active.state}</p>
-                </div>
-                <a
-                  href={active.source_url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open source
-                </a>
-              </div>
-
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                rows={18}
-              />
-
-              <button
-                className="button button-primary"
-                disabled={busy || draft.trim().length < 20}
-                onClick={save}
-              >
-                Save script
-              </button>
-            </>
-          ) : (
-            <EmptyState message="Select a script to edit, or generate scripts for an approved episode." />
-          )}
-        </div>
-      </div>
     </div>
   );
 }

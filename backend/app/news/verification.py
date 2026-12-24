@@ -5,6 +5,7 @@ import re
 
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
+from urllib.parse import urlparse
 
 from app.news.models import NewsArticle
 
@@ -232,6 +233,27 @@ def normalize_source(source):
     return aliases.get(source, source)
 
 
+
+def publisher_domain(article):
+    """Return a normalized publisher hostname for corroboration grouping."""
+    if not article.url:
+        return None
+
+    try:
+        hostname = urlparse(article.url).hostname
+    except (TypeError, ValueError):
+        return None
+
+    if not hostname:
+        return None
+
+    hostname = hostname.lower().strip(".")
+    if hostname.startswith("www."):
+        hostname = hostname[4:]
+
+    return hostname or None
+
+
 # ==================================================
 # EVENT GROUPING
 # ==================================================
@@ -385,18 +407,45 @@ def analyze_news_articles(db):
             if normalize_source(article.source) != "unknown"
         })
 
-        source_count = len(unique_sources)
+        unique_publisher_domains = sorted({
+            domain
+            for article in group
+            if (domain := publisher_domain(article))
+        })
+
+        source_count = len(unique_publisher_domains)
 
         credibility_passed, credibility_reason = (
             check_basic_credibility(canonical)
         )
 
-        if credibility_passed:
+        # Distinct hostnames are a stronger signal than publisher display names,
+        # but syndicated reporting can still share the same underlying source.
+        # Keep the limitation explicit in the verification notes.
+        corroboration_signal = source_count >= 2
+
+        if credibility_passed and corroboration_signal:
             usable_count += 1
             canonical_status = "auto_verified"
+            canonical_notes = (
+                f"{credibility_reason} "
+                f"Found {source_count} distinct publisher domains. "
+                "This is an automated corroboration signal, not proof of "
+                "independent reporting; syndicated coverage may share one source."
+            )
         else:
             low_credibility_count += 1
             canonical_status = "needs_more_evidence"
+
+            if not credibility_passed:
+                canonical_notes = credibility_reason
+            else:
+                canonical_notes = (
+                    "Source credibility check passed, but fewer than two "
+                    "distinct publisher domains were found. "
+                    f"Distinct publisher domains: {source_count}. "
+                    "Treat this story as single-domain until more coverage is found."
+                )
 
         for article in group:
             article.event_fingerprint = fingerprint
@@ -420,7 +469,7 @@ def analyze_news_articles(db):
             if article.id == canonical.id:
                 article.event_match_score = 1.0
                 article.verification_status = canonical_status
-                article.verification_notes = credibility_reason
+                article.verification_notes = canonical_notes
             else:
                 article.event_match_score = article_similarity(
                     article,

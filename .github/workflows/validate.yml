@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - feature/automated-story-selection
+      - feature/trending-news-intelligence
   push:
     branches:
       - feature/trending-news-intelligence

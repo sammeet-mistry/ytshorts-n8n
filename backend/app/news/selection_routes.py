@@ -1,12 +1,13 @@
 
 from datetime import date, datetime, timedelta
+import re
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_database
-from app.news.models import NewsArticle, Episode, EpisodeStory
+from app.news.models import NewsArticle, Episode, EpisodeStory, StoryScript
 from app.news.trending_routes import article_trending_metrics
 
 
@@ -87,6 +88,25 @@ def normalize_state(value: Optional[str]) -> Optional[str]:
     return state
 
 
+def article_state_for_selection(article: NewsArticle) -> Optional[str]:
+    """Resolve only an explicitly supported Indian state for one state slot."""
+    state = normalize_state(article.state) or normalize_state(article.ai_state)
+    if state:
+        return state
+
+    text = " ".join([
+        str(article.title or ""),
+        str(article.summary or ""),
+        str(article.url or ""),
+        str(article.event_description or ""),
+    ]).casefold()
+
+    for candidate in sorted(INDIAN_STATES, key=len, reverse=True):
+        if re.search(r"(?<![a-z])" + re.escape(candidate) + r"(?![a-z])", text):
+            return candidate
+    return None
+
+
 def is_meaningful_update(article: NewsArticle) -> bool:
     value = str(article.meaningful_update or "").strip().casefold()
     return value in MEANINGFUL_UPDATE_VALUES
@@ -146,8 +166,9 @@ def freshness_check(
     if timestamp < cutoff:
         return False, "Publication/update is outside the 24-hour window"
 
+    # Event date is optional; use publication/update timestamps for freshness.
     if article.event_date is None:
-        return False, "Event date missing"
+        return True, "Recent publication/update; event date not established"
 
     if article.event_date > now.date():
         return False, "Event date is in the future"
@@ -226,12 +247,6 @@ def eligibility_reasons(
     if article.extraction_status != "completed":
         reasons.append("Event extraction incomplete")
 
-    if article.event_date is None:
-        reasons.append("Event date missing")
-
-    if not article.event_date_evidence:
-        reasons.append("Event date evidence missing")
-
     if article.extraction_confidence is None:
         reasons.append("Extraction confidence missing")
     elif article.extraction_confidence < 0.75:
@@ -241,9 +256,6 @@ def eligibility_reasons(
         reasons.append("Importance score missing")
     elif article.importance_score < MINIMUM_IMPORTANCE_SCORE:
         reasons.append("Importance score below minimum")
-
-    if not normalize_state(article.state):
-        reasons.append("Valid Indian state not identified")
 
     if article.duplicate_of_id is not None:
         reasons.append("Article is marked as a duplicate")
@@ -269,19 +281,18 @@ def candidate_payload(
 
     data["eligible_for_selection"] = len(reasons) == 0
     data["eligibility_reasons"] = reasons
-    data["normalized_state"] = normalize_state(article.state)
+    data["normalized_state"] = article_state_for_selection(article)
 
     return data
 
 
 def validate_story_subset(articles):
-    """Validate a human-curated episode without silently blocking editorial overrides.
+    """Validate a human-curated episode.
 
-    AI eligibility remains visible to editors, but manual approval is the final
-    editorial decision. We still enforce the structural requirements needed for
-    a usable five-state episode.
+    State and event date are categorisation/context metadata, not hard
+    selection requirements. Extraction must be complete. When available,
+    event fingerprints prevent selecting duplicate coverage of one event.
     """
-    states = set()
     fingerprints = set()
     article_ids = set()
 
@@ -292,19 +303,13 @@ def validate_story_subset(articles):
 
         if article.extraction_status != "completed":
             raise HTTPException(status_code=400, detail=f"'{article.title}' has not completed event extraction.")
-        if not article.event_date:
-            raise HTTPException(status_code=400, detail=f"'{article.title}' is missing its event date. Run extraction again.")
         if not article.event_fingerprint:
             raise HTTPException(status_code=400, detail=f"'{article.title}' is missing its event identity. Run verification again.")
 
-        state = normalize_state(article.state)
-        if not state:
-            raise HTTPException(status_code=400, detail=f"'{article.title}' needs a valid Indian state before it can be selected.")
-        if state in states:
-            raise HTTPException(status_code=400, detail=f"More than one story selected from {state.title()}.")
-        states.add(state)
-
+        # Verification must run so duplicate event coverage can be detected.
         fingerprint = article.event_fingerprint
+        if not fingerprint:
+            raise HTTPException(status_code=400, detail=f"'{article.title}' needs event verification before selection.")
         if fingerprint in fingerprints:
             raise HTTPException(status_code=400, detail="Two selected stories belong to the same event.")
         fingerprints.add(fingerprint)
@@ -352,7 +357,6 @@ def select_top_five(db: Session):
             NewsArticle.extraction_status == "completed",
             NewsArticle.duplicate_of_id.is_(None),
             NewsArticle.event_fingerprint.isnot(None),
-            NewsArticle.event_date.isnot(None),
             NewsArticle.importance_score >= MINIMUM_IMPORTANCE_SCORE,
         )
         .all()
@@ -370,26 +374,20 @@ def select_top_five(db: Session):
     )
 
     selected = []
-    selected_states = set()
     selected_events = set()
 
     for article in eligible:
-
-        state = normalize_state(article.state)
         fingerprint = article.event_fingerprint
 
-        if not state:
-            continue
-
-        if state in selected_states:
-            continue
-
-        if fingerprint in selected_events:
+        # State is descriptive metadata, not a condition for creating an episode.
+        # Keep duplicate-event protection, but allow national/unknown-location
+        # stories and multiple stories from the same state.
+        if fingerprint and fingerprint in selected_events:
             continue
 
         selected.append(article)
-        selected_states.add(state)
-        selected_events.add(fingerprint)
+        if fingerprint:
+            selected_events.add(fingerprint)
 
         if len(selected) == REQUIRED_STORIES:
             break
@@ -518,7 +516,6 @@ def get_eligible_stories(db: Session = Depends(get_database)):
             NewsArticle.importance_score >= MINIMUM_IMPORTANCE_SCORE,
             NewsArticle.duplicate_of_id.is_(None),
             NewsArticle.event_fingerprint.isnot(None),
-            NewsArticle.event_date.isnot(None),
         )
         .order_by(NewsArticle.importance_score.desc())
         .all()
@@ -593,32 +590,43 @@ def generate_episode(db: Session = Depends(get_database)):
 def create_episode_draft(article_ids, db: Session, eligible_count=None):
     if len(article_ids) != len(set(article_ids)):
         raise HTTPException(status_code=400, detail="A story can only be selected once.")
+
     articles = db.query(NewsArticle).filter(NewsArticle.id.in_(article_ids)).all()
     if len(articles) != len(article_ids):
         raise HTTPException(status_code=404, detail="One or more selected articles were not found.")
-    # Drafts may be partial, but every selected story must already be eligible.
+
     if len(articles) > REQUIRED_STORIES:
         raise HTTPException(status_code=400, detail="Select no more than five stories.")
-    validate_story_subset(articles)
-    today = date.today()
-    episode = db.query(Episode).filter(Episode.edition_date == today).first()
-    if episode and episode.status == "ready":
-        raise HTTPException(status_code=409, detail="Today's episode is already approved. Create or edit scripts from Script Studio.")
-    if episode is None:
-        episode = Episode(edition_date=today, title="India in 5 Stories", status="draft")
-        db.add(episode)
-        db.flush()
-    else:
-        episode.stories.clear()
-        db.flush()
-    for position, article in enumerate(articles, start=1):
-        episode.stories.append(EpisodeStory(article_id=article.id, position=position))
-    episode.status = "draft"
-    episode.approved_at = None
-    db.commit()
-    updated = load_episode(db, episode.id)
-    return {"status":"draft", "message":f"Saved {len(articles)} selected stories as an episode draft.", "eligible_story_count":eligible_count, "episode":episode_payload(updated)}
 
+    validate_story_subset(articles)
+
+    # Each click creates a separate episode. Multiple episodes may share a date.
+    episode = Episode(
+        edition_date=date.today(),
+        title="Publicnewsbrief.com",
+        status="draft",
+    )
+    db.add(episode)
+    db.flush()
+
+    for position, article in enumerate(articles, start=1):
+        episode.stories.append(
+            EpisodeStory(article_id=article.id, position=position)
+        )
+
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    updated = load_episode(db, episode.id)
+    return {
+        "status": "draft",
+        "message": f"Created a new episode draft with {len(articles)} selected stories.",
+        "eligible_story_count": eligible_count,
+        "episode": episode_payload(updated),
+    }
 
 @router.post("/episodes/draft")
 def save_episode_draft(request: StorySelectionRequest, db: Session = Depends(get_database)):
@@ -651,6 +659,29 @@ def get_episodes(db: Session = Depends(get_database)):
 # ==================================================
 # GET ONE EPISODE
 # ==================================================
+
+@router.delete("/episodes/{episode_id}")
+def delete_episode(episode_id: int, db: Session = Depends(get_database)):
+    episode = db.query(Episode).filter(Episode.id == episode_id).first()
+    if not episode:
+        raise HTTPException(status_code=404, detail="Episode not found.")
+
+    # Remove generated scripts first; episode stories are deleted by the
+    # Episode relationship's delete-orphan cascade.
+    deleted_scripts = (
+        db.query(StoryScript)
+        .filter(StoryScript.episode_id == episode_id)
+        .delete(synchronize_session=False)
+    )
+    db.delete(episode)
+    db.commit()
+    return {
+        "deleted": True,
+        "episode_id": episode_id,
+        "deleted_scripts": deleted_scripts,
+        "message": f"Episode #{episode_id} and its scripts were permanently deleted.",
+    }
+
 
 @router.get("/episodes/{episode_id}")
 def get_episode(

@@ -148,6 +148,7 @@ def get_verification_candidates(
     allowed_statuses = {
         "all",
         "auto_verified",
+        "verified",  # Legacy status, retained until re-analysis.
         "needs_more_evidence"
     }
 
@@ -175,6 +176,7 @@ def get_verification_candidates(
         query = query.filter(
             NewsArticle.verification_status.in_([
                 "auto_verified",
+                "verified",  # Backward compatibility for existing database rows.
                 "needs_more_evidence"
             ])
         )
