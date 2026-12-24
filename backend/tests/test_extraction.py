@@ -121,6 +121,7 @@ class ExtractionRetryTests(unittest.TestCase):
         mocked_chat.return_value = model_response(
             json.dumps({"results": [first, second]})
         )
+        
         mocked_single.return_value = valid_result(0.77)
 
         articles = [
@@ -140,6 +141,14 @@ class ExtractionRetryTests(unittest.TestCase):
         self.assertEqual(results[0]["extraction_confidence"], 0.91)
         self.assertEqual(results[1]["extraction_confidence"], 0.80)
         mocked_single.assert_called_once_with(articles[1])
+        self.assertEqual(
+            mocked_chat.call_args.kwargs["format"],
+            extraction.EXTRACTION_BATCH_JSON_SCHEMA,
+        )
+        self.assertEqual(
+            extraction.EXTRACTION_BATCH_JSON_SCHEMA["properties"]["results"]["items"],
+            extraction.EXTRACTION_JSON_SCHEMA,
+        )
 
 
 if __name__ == "__main__":
