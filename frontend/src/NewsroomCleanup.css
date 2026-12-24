@@ -10,3 +10,6 @@
 .cleanup-protection { display: flex; align-items: center; gap: 7px; margin-top: 13px; color: #63765c; font-size: 10px; }
 .cleanup-message { margin: 12px 0 0; color: #456b4b; font-size: 11px; }
 @media (max-width: 560px) { .cleanup-options { flex-direction: column; } .cleanup-options .button { justify-content: center; } }
+.cleanup-options .cleanup-delete-all { display: inline-flex; align-items: center; gap: 7px; background: #a33d35; color: #fff; border: 1px solid #a33d35; }
+.cleanup-options .cleanup-delete-all:hover:not(:disabled) { background: #842f29; }
+.cleanup-options .cleanup-delete-all:disabled { opacity: .6; cursor: not-allowed; }
