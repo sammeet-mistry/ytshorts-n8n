@@ -82,10 +82,9 @@ export default function ScriptStudio() {
           if (!current) return loaded[0] || null;
           return loaded.find((item) => item.id === current.id) || current;
         });
-        setDraft((currentDraft) => {
-          // Never overwrite an editor draft while the user is typing.
-          return currentDraft;
-        });
+        if (!dirty && loaded.length) {
+          setDraft((currentDraft) => currentDraft || loaded[0].script_text || "");
+        }
       };
 
       const poller = window.setInterval(() => {
