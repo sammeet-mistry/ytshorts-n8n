@@ -522,7 +522,7 @@ def validate_saved_script(script_text, position):
         raise RuntimeError("Saved script has the wrong story position.")
 
     visual_section = re.search(
-        r"VISUAL PLAN:\\s*(.*?)(?=\\nSOURCE:)",
+        r"VISUAL PLAN:\s*(.*?)(?=\nSOURCE:)",
         script_text,
         re.DOTALL,
     )
@@ -542,7 +542,7 @@ def validate_saved_script(script_text, position):
     previous_end = slot_start
     for line in visual_lines:
         match = re.match(
-            r"^(\\d{2}):(\\d{2})-(\\d{2}):(\\d{2})\\s+—",
+            r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})\s+—",
             line,
         )
         if not match:
