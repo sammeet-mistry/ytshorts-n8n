@@ -600,143 +600,29 @@ JSON:
 # =====================================================
 
 def extract_article_batch(articles: list[dict]) -> list[dict]:
-<<<<<<< HEAD
-    """
-    Extract articles independently. A failed article does not trigger
-    a second full-batch request or a second model attempt.
-    """
-=======
+    """Extract each article independently and fail the batch on bad output.
 
+    A failed article is not converted into an empty extraction. Raising an
+    exception leaves the batch available for retry by the calling pipeline.
+    Each article receives exactly one model request per invocation.
+    """
     if not articles:
         return []
 
-    raw_results = []
+    final_results: list[dict] = []
 
-    try:
-
-        batch_prompt = f"""
-/no_think
-
-Extract information from every supplied Indian news article.
-
-Return exactly one JSON object per article.
-
-Use these fields:
-state, city, district, event_date, event_time,
-event_timezone, event_date_evidence, event_time_evidence,
-category, event_description, location_reason,
-extraction_confidence.
-
-Event date and time are OPTIONAL.
-Never invent missing information.
-
-Use only India's 28 states.
-
-ARTICLES:
-
-{json.dumps(articles, ensure_ascii=False, default=str)}
-
-Return ONLY this JSON structure:
-
-{{
-    "results": [
-        {{
-            "state": null,
-            "city": null,
-            "district": null,
-            "event_date": null,
-            "event_time": null,
-            "event_timezone": null,
-            "event_date_evidence": null,
-            "event_time_evidence": null,
-            "category": null,
-            "event_description": "",
-            "location_reason": "",
-            "extraction_confidence": 0.0
-        }}
-    ]
-}}
-"""
-
-        response = client.chat(
-            model=settings.OLLAMA_MODEL,
-            think=False,
-            format="json",
-            options={
-                "temperature": 0,
-                "top_p": 0.8,
-                "repeat_penalty": 1.15,
-                "num_ctx": 4096,
-                "num_predict": 2048,
-            },
-            messages=[
-                {
-                    "role": "user",
-                    "content": batch_prompt,
-                }
-            ],
-        )
-
-        batch_data = extract_json(
-            response.message.content
-        )
-
-        results = batch_data.get("results", [])
-
-        if (
-            isinstance(results, list)
-            and len(results) == len(articles)
-        ):
-            raw_results = results
-
-    except Exception as error:
-
-        print(
-            f"Batch extraction failed: {error}"
-        )
-
-        raw_results = []
-
-    # Individual fallback.
-    if len(raw_results) != len(articles):
-
-        raw_results = []
-
-        for article in articles:
-
-            try:
-
-                raw_results.append(
-                    call_extraction_model(article)
-                )
-
-            except Exception as error:
-
-                message = (
-                    "Extraction failed for "
-                    f"{article.get('title', 'unknown article')}: {error}"
-                )
-                print(message)
-
-                # Do not turn a failed model request into an apparently
-                # successful empty extraction. Leave the batch retryable.
-                raise RuntimeError(message) from error
-
-    # Validate and return.
->>>>>>> bd792dd8f12ab5745fafeea3c5d13a55069f0449
-    final_results = []
-
-    for article in articles:
+    for index, article in enumerate(articles):
         title = str(article.get("title") or "unknown article")
 
         try:
             raw_result = call_extraction_model(article)
         except Exception as error:
-            print(
-                f"Extraction skipped for '{title[:120]}': {error}",
-                flush=True,
+            message = (
+                f"Extraction failed for article {index + 1} "
+                f"('{title[:120]}'): {error}"
             )
-            raw_result = {}
+            print(message, flush=True)
+            raise RuntimeError(message) from error
 
         if not isinstance(raw_result, dict):
             raise ValueError(
@@ -754,8 +640,6 @@ Return ONLY this JSON structure:
                 "extraction_confidence between 0 and 1."
             )
 
-        final_results.append(
-            validate_extraction(raw_result, article)
-        )
+        final_results.append(validate_extraction(raw_result, article))
 
     return final_results
