@@ -210,7 +210,6 @@ export default function App() {
     const trendingResult = results[8];
     if (trendingResult.status === "fulfilled") {
       setTrendingArticles(trendingResult.value.articles || []);
-      setTrendingInfo(trendingResult.value);
     }
 
     const episodeResult = results[7];
