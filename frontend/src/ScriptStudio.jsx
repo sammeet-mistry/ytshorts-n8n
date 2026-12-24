@@ -54,26 +54,52 @@ export default function ScriptStudio() {
     try {
       // Capture the selected IDs before the request; activeId may refer to an older episode.
       const episodeIdsToGenerate = [...selectedIds];
-      const result = await generateScriptsBatch(episodeIdsToGenerate);
-      setBatchResults(result.results || []);
-      setMessage(result.message || "Batch generation finished.");
-      await refreshEpisodes();
-
-      // Load the first episode from this generation batch, not a previously open episode.
       const episodeToLoad = String(episodeIdsToGenerate[0]);
+
+      // Open the first episode immediately and poll its saved scripts while the
+      // synchronous generation request continues on the backend.
       if (episodeToLoad) {
         const [ep, data] = await Promise.all([
           getEpisode(Number(episodeToLoad)),
           getScripts(Number(episodeToLoad)),
         ]);
         const loaded = data.scripts || [];
-        setActiveId(String(episodeToLoad));
+        setActiveId(episodeToLoad);
         setEpisode(ep);
         setScripts(loaded);
         setActiveScript(loaded[0] || null);
         setDraft(loaded[0]?.script_text || "");
         setDirty(false);
-        window.sessionStorage.setItem("publicnewsbrief_episode_id", String(episodeToLoad));
+        window.sessionStorage.setItem("publicnewsbrief_episode_id", episodeToLoad);
+      }
+
+      const syncSavedScripts = async () => {
+        if (!episodeToLoad) return;
+        const data = await getScripts(Number(episodeToLoad));
+        const loaded = data.scripts || [];
+        setScripts(loaded);
+        setActiveScript((current) => {
+          if (!current) return loaded[0] || null;
+          return loaded.find((item) => item.id === current.id) || current;
+        });
+        setDraft((currentDraft) => {
+          // Never overwrite an editor draft while the user is typing.
+          return currentDraft;
+        });
+      };
+
+      const poller = window.setInterval(() => {
+        syncSavedScripts().catch((pollError) => console.warn("Script progress refresh failed:", pollError));
+      }, 2500);
+
+      try {
+        const result = await generateScriptsBatch(episodeIdsToGenerate);
+        setBatchResults(result.results || []);
+        setMessage(result.message || "Batch generation finished.");
+      } finally {
+        window.clearInterval(poller);
+        await syncSavedScripts().catch(() => {});
+        await refreshEpisodes();
       }
       setSelectedIds([]);
     } catch (err) { setError(err.message); }
@@ -198,10 +224,10 @@ export default function ScriptStudio() {
               {activeScript.source_url && <a href={activeScript.source_url} target="_blank" rel="noreferrer">Open source ↗</a>}
             </div>
             <div className="studio-save-state"><Pill tone={dirty ? "warning" : "success"}>{dirty ? "Unsaved changes" : "Saved"}</Pill><span>{dirty ? "Save to confirm your changes." : `Database saved · ${activeScript.updated_at || "timestamp unavailable"}`}</span></div>
-            <textarea value={draft} onChange={(event) => { setDraft(event.target.value); setDirty(true); }} rows={22} />
+            <textarea value={draft} maxLength={2000} onChange={(event) => { setDraft(event.target.value); setDirty(true); }} rows={22} />
             <div className="studio-editor-footer">
-              <span>{draft.length.toLocaleString("en-IN")} characters</span>
-              <button className="studio-button studio-button-primary" disabled={busy || !dirty || draft.trim().length < 20} onClick={save}>
+              <span>{draft.length.toLocaleString("en-IN")} / 2,000 characters</span>
+              <button className="studio-button studio-button-primary" disabled={busy || !dirty || draft.trim().length < 20 || draft.length > 2000} onClick={save}>
                 {busy ? <LoaderCircle className="spin" size={16} /> : <Save size={16} />} Save changes
               </button>
             </div>
