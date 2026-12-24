@@ -590,24 +590,100 @@ def generate_episode(db: Session = Depends(get_database)):
 def create_episode_draft(article_ids, db: Session, eligible_count=None):
     if len(article_ids) != len(set(article_ids)):
         raise HTTPException(status_code=400, detail="A story can only be selected once.")
+
     articles = db.query(NewsArticle).filter(NewsArticle.id.in_(article_ids)).all()
     if len(articles) != len(article_ids):
         raise HTTPException(status_code=404, detail="One or more selected articles were not found.")
-    # Drafts may be partial, but every selected story must already be eligible.
+
     if len(articles) > REQUIRED_STORIES:
         raise HTTPException(status_code=400, detail="Select no more than five stories.")
+
     validate_story_subset(articles)
-    # Always create a new episode. Multiple episodes may share the same date.
-    episode = Episode(edition_date=date.today(), title="Publicnewsbrief.com", status="draft")
-    db.add(episode)
-    db.flush()
+
+    # The production SQLite database has a UNIQUE constraint on edition_date.
+    # Treat one date as one edition: update an existing empty draft rather than
+    # attempting a second INSERT that would crash with IntegrityError.
+    edition_date = date.today()
+    episode = (
+        db.query(Episode)
+        .filter(Episode.edition_date == edition_date)
+        .first()
+    )
+
+    if episode:
+        if episode.status == "ready":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"An approved edition already exists for {edition_date.isoformat()}. "
+                    "Create or select a different edition date before generating another."
+                ),
+            )
+
+        existing_scripts = (
+            db.query(StoryScript.id)
+            .filter(StoryScript.episode_id == episode.id)
+            .first()
+        )
+        if existing_scripts:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "A draft already exists for today and has generated scripts. "
+                    "Open that draft and update its stories there so existing scripts "
+                    "are not silently discarded."
+                ),
+            )
+
+        episode.stories.clear()
+        db.flush()
+        episode.title = "Publicnewsbrief.com"
+        episode.status = "draft"
+        episode.approved_at = None
+        message = f"Updated today's existing draft with {len(articles)} selected stories."
+    else:
+        episode = Episode(
+            edition_date=edition_date,
+            title="Publicnewsbrief.com",
+            status="draft",
+        )
+        db.add(episode)
+        db.flush()
+        message = f"Saved {len(articles)} selected stories as an episode draft."
+
     for position, article in enumerate(articles, start=1):
-        episode.stories.append(EpisodeStory(article_id=article.id, position=position))
-    episode.status = "draft"
-    episode.approved_at = None
-    db.commit()
+        episode.stories.append(
+            EpisodeStory(article_id=article.id, position=position)
+        )
+
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        # A concurrent request may have created today's edition after our
+        # initial lookup. Convert that race into a useful conflict, not a 500.
+        concurrent_episode = (
+            db.query(Episode)
+            .filter(Episode.edition_date == edition_date)
+            .first()
+        )
+        if concurrent_episode:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Today's edition was created by another request. "
+                    "Refresh the Episodes page and open the existing draft."
+                ),
+            )
+        raise
+
     updated = load_episode(db, episode.id)
-    return {"status":"draft", "message":f"Saved {len(articles)} selected stories as an episode draft.", "eligible_story_count":eligible_count, "episode":episode_payload(updated)}
+    return {
+        "status": "draft",
+        "message": message,
+        "eligible_story_count": eligible_count,
+        "episode": episode_payload(updated),
+    }
 
 
 @router.post("/episodes/draft")
