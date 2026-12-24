@@ -61,6 +61,29 @@ class ExtractionJsonTests(unittest.TestCase):
 
 class ExtractionRetryTests(unittest.TestCase):
     @patch("app.news.extraction.client.chat")
+    def test_token_repeat_abort_uses_changed_settings_on_retry(self, mocked_chat):
+        mocked_chat.side_effect = [
+            RuntimeError("prediction aborted, token repeat limit reached"),
+            RuntimeError("prediction aborted, token repeat limit reached"),
+            model_response(json.dumps(valid_result())),
+        ]
+
+        result = extraction.call_extraction_model({
+            "title": "Stalin writes to Centre to revoke wildlife clearance for Mekedatu project",
+            "source": "Test source",
+            "summary": "A short summary about the project.",
+            "url": "https://example.com/story",
+        })
+
+        self.assertEqual(result["extraction_confidence"], 0.82)
+        self.assertEqual(mocked_chat.call_count, 3)
+        options = [call.kwargs["options"] for call in mocked_chat.call_args_list]
+        self.assertEqual([item["num_predict"] for item in options], [256, 192, 160])
+        self.assertEqual([item["temperature"] for item in options], [0, 0.1, 0.2])
+        self.assertNotEqual(options[0], options[1])
+        self.assertNotEqual(options[1], options[2])
+
+    @patch("app.news.extraction.client.chat")
     def test_single_article_retries_malformed_json(self, mocked_chat):
         mocked_chat.side_effect = [
             model_response("not json"),
