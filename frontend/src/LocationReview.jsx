@@ -11,6 +11,7 @@ const STATES = [
   "Uttarakhand","West Bengal"
 ];
 const UTS = ["Andaman and Nicobar Islands","Chandigarh","Dadra and Nagar Haveli and Daman and Diu","Delhi","Jammu and Kashmir","Ladakh","Lakshadweep","Puducherry"];
+const ALL_LOCATIONS = [...STATES, ...UTS];
 const SCOPES = [
   ["state","State-specific"],["city","City-specific"],["multi_state","Multiple states"],
   ["union_territory","Union Territory"],["national","National"],["international","International"],["unknown","Unknown / insufficient evidence"]
@@ -127,7 +128,7 @@ export default function LocationReview() {
           {articles.map(article => {
             const draft = drafts[article.id] || initialDraft(article);
             const isUT = draft.geo_scope === "union_territory";
-            const locationOptions = isUT ? UTS : STATES;
+            const locationOptions = isUT ? UTS : ALL_LOCATIONS;
             return (
               <article className="panel location-review-card" key={article.id}>
                 <div className="location-card-heading">
@@ -148,7 +149,15 @@ export default function LocationReview() {
                     </select>
                   </label>
                   {["state","city","union_territory"].includes(draft.geo_scope) && <label>{isUT ? "Union Territory" : "State"}
-                    <select value={draft.state} onChange={event => changeDraft(article.id,"state",event.target.value)}>
+                    <select value={draft.state} onChange={event => {
+                      const value = event.target.value;
+                      changeDraft(article.id, "state", value);
+                      if (UTS.includes(value)) {
+                        changeDraft(article.id, "geo_scope", "union_territory");
+                      } else if (draft.geo_scope === "union_territory") {
+                        changeDraft(article.id, "geo_scope", "state");
+                      }
+                    }}>
                       <option value="">Select location</option>
                       {locationOptions.map(value => <option key={value} value={value}>{value}</option>)}
                     </select>
