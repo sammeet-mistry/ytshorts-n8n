@@ -295,7 +295,6 @@ def validate_story_subset(articles):
     """
     fingerprints = set()
     article_ids = set()
-    selected_states = set()
 
     for article in articles:
         if article.id in article_ids:
@@ -306,20 +305,6 @@ def validate_story_subset(articles):
             raise HTTPException(status_code=400, detail=f"'{article.title}' has not completed event extraction.")
         if not article.event_fingerprint:
             raise HTTPException(status_code=400, detail=f"'{article.title}' is missing its event identity. Run verification again.")
-
-        # Each episode must represent five different Indian states.
-        state = article_state_for_selection(article)
-        if not state:
-            raise HTTPException(
-                status_code=400,
-                detail=f"'{article.title}' has no defensible Indian state. Foreign, national or unknown-location stories cannot fill a state slot.",
-            )
-        if state in selected_states:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Only one story per state is allowed. '{article.title}' duplicates {state.title()}.",
-            )
-        selected_states.add(state)
 
         # Verification must run so duplicate event coverage can be detected.
         fingerprint = article.event_fingerprint
@@ -390,20 +375,17 @@ def select_top_five(db: Session):
 
     selected = []
     selected_events = set()
-    selected_states = set()
 
     for article in eligible:
         fingerprint = article.event_fingerprint
-        state = article_state_for_selection(article)
 
-        # The five-story format requires five distinct, confirmed Indian states.
-        if not state or state in selected_states:
-            continue
+        # State is descriptive metadata, not a condition for creating an episode.
+        # Keep duplicate-event protection, but allow national/unknown-location
+        # stories and multiple stories from the same state.
         if fingerprint and fingerprint in selected_events:
             continue
 
         selected.append(article)
-        selected_states.add(state)
         if fingerprint:
             selected_events.add(fingerprint)
 
