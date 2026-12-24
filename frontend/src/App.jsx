@@ -145,7 +145,6 @@ export default function App() {
   const [stats, setStats] = useState(null);
   const [articles, setArticles] = useState([]);
   const [trendingArticles, setTrendingArticles] = useState([]);
-  const [trendingInfo, setTrendingInfo] = useState(null);
   const [articleAnalytics, setArticleAnalytics] = useState({});
   const [analyticsLoading, setAnalyticsLoading] = useState({});
   const [topNews, setTopNews] = useState([]);
@@ -209,7 +208,6 @@ export default function App() {
     const trendingResult = results[8];
     if (trendingResult.status === "fulfilled") {
       setTrendingArticles(trendingResult.value.articles || []);
-      setTrendingInfo(trendingResult.value);
     }
 
     const episodeResult = results[7];
@@ -274,7 +272,7 @@ export default function App() {
           setSearchResults(result.articles || []);
           setSearchTotal(result.total || 0);
         }
-      } catch (err) {
+      } catch {
         if (!cancelled) {
           // Keep the existing newsroom usable if the new search endpoint
           // is unavailable during a staged deployment.

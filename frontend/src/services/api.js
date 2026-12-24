@@ -1,3 +1,4 @@
+
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
@@ -51,11 +52,7 @@ export const searchNews = (filters = {}) => {
   const params = new URLSearchParams();
 
   Object.entries(filters).forEach(([key, value]) => {
-    if (
-      value !== undefined &&
-      value !== null &&
-      String(value).trim() !== ""
-    ) {
+    if (value !== undefined && value !== null && String(value).trim() !== "") {
       params.set(key, String(value).trim());
     }
   });
@@ -65,29 +62,25 @@ export const searchNews = (filters = {}) => {
 
 export const getTopNews = () => request("/news/top?limit=20");
 
-export const getTrendingArticles = () =>
-  request("/trending/articles?limit=200");
+export const getTrendingArticles = () => request("/trending/articles?limit=200");
 
 export const getArticleAnalytics = (articleId) =>
   request(`/trending/analytics/${articleId}`);
 
-// ==================================================
-// LOCATION INTELLIGENCE
-// ==================================================
+ // ==================================================
+ // LOCATION INTELLIGENCE
+ // ==================================================
 
-export const getLocationStats = () =>
-  request("/locations/stats");
+ export const getLocationStats = () => request("/locations/stats");
 
-export const getLocationReview = (status = "needs_review") =>
-  request(
-    `/locations/review?status=${encodeURIComponent(status)}&limit=200`
-  );
+ export const getLocationReview = (status = "needs_review") =>
+   request(`/locations/review?status=${encodeURIComponent(status)}&limit=200`);
 
-export const updateArticleLocation = (articleId, payload) =>
-  request(`/locations/articles/${articleId}`, {
-    method: "PATCH",
-    body: JSON.stringify(payload),
-  });
+ export const updateArticleLocation = (articleId, payload) =>
+   request(`/locations/articles/${articleId}`, {
+     method: "PATCH",
+     body: JSON.stringify(payload),
+   });
 
 // ==================================================
 // SCORING AND EXTRACTION
@@ -99,18 +92,14 @@ export const getScoringProgress = () =>
 export const getExtractionProgress = () =>
   request("/news/extract/progress");
 
+export const stopScoring = () =>
+  request("/news/score/stop", { method: "POST" });
+
 export const collectNews = () =>
-  request("/news/collect", {
-    method: "POST",
-  });
+  request("/news/collect", { method: "POST" });
 
 export const startScoring = (batchSize = 1) =>
   request(`/news/score/all?batch_size=${batchSize}`, {
-    method: "POST",
-  });
-
-export const stopScoring = () =>
-  request("/news/score/stop", {
     method: "POST",
   });
 
@@ -120,9 +109,7 @@ export const startExtraction = (batchSize = 2) =>
   });
 
 export const stopExtraction = () =>
-  request("/news/extract/stop", {
-    method: "POST",
-  });
+  request("/news/extract/stop", { method: "POST" });
 
 // ==================================================
 // VERIFICATION
@@ -135,9 +122,7 @@ export const getCandidates = () =>
   request("/verification/candidates");
 
 export const analyzeEvents = () =>
-  request("/verification/analyze", {
-    method: "POST",
-  });
+  request("/verification/analyze", { method: "POST" });
 
 // ==================================================
 // AUTOMATIC EPISODE SELECTION
@@ -200,9 +185,7 @@ export const generateScripts = (episodeId) =>
 export const generateScriptsBatch = (episodeIds) =>
   request("/scripts/generate-batch", {
     method: "POST",
-    body: JSON.stringify({
-      episode_ids: episodeIds,
-    }),
+    body: JSON.stringify({ episode_ids: episodeIds }),
   });
 
 export const saveScript = (scriptId, scriptText) =>
@@ -213,11 +196,6 @@ export const saveScript = (scriptId, scriptText) =>
     }),
   });
 
-// ==================================================
-// EPISODE MANAGEMENT
-// ==================================================
 
 export const deleteEpisode = (episodeId) =>
-  request(`/selection/episodes/${episodeId}`, {
-    method: "DELETE",
-  });
+  request(`/selection/episodes/${episodeId}`, { method: "DELETE" });
