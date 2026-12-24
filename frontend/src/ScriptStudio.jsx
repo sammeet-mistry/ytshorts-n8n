@@ -52,13 +52,15 @@ export default function ScriptStudio() {
     if (!selectedIds.length) return;
     setBusy(true); setError(""); setMessage(""); setBatchResults([]);
     try {
-      const result = await generateScriptsBatch(selectedIds);
+      // Capture the selected IDs before the request; activeId may refer to an older episode.
+      const episodeIdsToGenerate = [...selectedIds];
+      const result = await generateScriptsBatch(episodeIdsToGenerate);
       setBatchResults(result.results || []);
       setMessage(result.message || "Batch generation finished.");
       await refreshEpisodes();
 
-      // Always open the episode just generated (or keep the currently open one).
-      const episodeToLoad = activeId || String(selectedIds[0]);
+      // Load the first episode from this generation batch, not a previously open episode.
+      const episodeToLoad = String(episodeIdsToGenerate[0]);
       if (episodeToLoad) {
         const [ep, data] = await Promise.all([
           getEpisode(Number(episodeToLoad)),
@@ -137,6 +139,12 @@ export default function ScriptStudio() {
             <Pill tone={item.status === "success" ? "success" : item.status === "partial" ? "warning" : "danger"}>{item.status}</Pill>
             <span>{item.message}</span>
             <small>{item.generated_count ?? 0} saved · {item.failed_count ?? 0} failed</small>
+            {Array.isArray(item.problems) && item.problems.length > 0 && (
+              <div className="studio-result-failures">
+                {item.problems.map((problem, index) => <p key={`${item.episode_id}-problem-${index}`}>{problem}</p>)}
+              </div>
+            )}
+            {item.next_step && <p className="studio-result-next-step">{item.next_step}</p>}
             {Array.isArray(item.failures) && item.failures.length > 0 && (
               <div className="studio-result-failures">
                 {item.failures.map((failure, index) => (
