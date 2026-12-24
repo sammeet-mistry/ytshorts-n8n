@@ -77,6 +77,15 @@ class ExtractionRetryTests(unittest.TestCase):
 
         self.assertEqual(result["extraction_confidence"], 0.82)
         self.assertEqual(mocked_chat.call_count, 3)
+        for call in mocked_chat.call_args_list:
+            schema = call.kwargs["format"]
+            self.assertIn("extraction_confidence", schema["required"])
+            self.assertEqual(
+                schema["properties"]["extraction_confidence"]["minimum"], 0
+            )
+            self.assertEqual(
+                schema["properties"]["extraction_confidence"]["maximum"], 1
+            )
         options = [call.kwargs["options"] for call in mocked_chat.call_args_list]
         self.assertEqual([item["num_predict"] for item in options], [256, 192, 160])
         self.assertEqual([item["temperature"] for item in options], [0, 0.1, 0.2])
