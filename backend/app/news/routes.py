@@ -846,6 +846,63 @@ def delete_old_news(
 
 
 # ==================================================
+# DELETE ALL UNLINKED NEWS (EDITION-SAFE)
+# ==================================================
+
+def _all_unprotected_news_query(db: Session):
+    # Preserve articles used by an edition/script and both sides of
+    # duplicate relationships so no foreign-key references are orphaned.
+    protected_reference = (
+        exists().where(EpisodeStory.article_id == NewsArticle.id)
+        | exists().where(StoryScript.article_id == NewsArticle.id)
+        | exists().where(NewsArticle.duplicate_of_id == NewsArticle.id)
+        | exists().where(NewsArticle.id == NewsArticle.duplicate_of_id)
+    )
+    return db.query(NewsArticle).filter(~protected_reference)
+
+
+@router.get("/cleanup/all/preview")
+def preview_delete_all_news(db: Session = Depends(get_database)):
+    total = db.query(NewsArticle).count()
+    eligible = _all_unprotected_news_query(db).count()
+    return {
+        "total_articles": total,
+        "eligible_for_deletion": eligible,
+        "protected_articles": total - eligible,
+        "message": "Articles linked to editions, scripts, or duplicate relationships are protected.",
+    }
+
+
+@router.delete("/cleanup/all")
+def delete_all_unlinked_news(db: Session = Depends(get_database)):
+    try:
+        article_ids = [
+            article_id
+            for (article_id,) in _all_unprotected_news_query(db)
+            .with_entities(NewsArticle.id)
+            .all()
+        ]
+        deleted_count = len(article_ids)
+        if article_ids:
+            db.query(NewsArticle).filter(
+                NewsArticle.id.in_(article_ids)
+            ).delete(synchronize_session=False)
+        db.commit()
+        return {
+            "status": "success",
+            "deleted": deleted_count,
+            "protected": db.query(NewsArticle).count(),
+            "message": f"Deleted {deleted_count} unlinked news articles. Articles used in editions or scripts were protected.",
+        }
+    except Exception as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Delete all news failed: {error}",
+        )
+
+
+# ==================================================
 # DATABASE-WIDE NEWS SEARCH
 # ==================================================
 
