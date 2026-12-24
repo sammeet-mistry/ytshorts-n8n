@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, FileText, LoaderCircle, Play, RefreshCw, Save } from "lucide-react";
 import { getEpisodes, getEpisode, getScripts, generateScriptsBatch, saveScript } from "./services/api";
 import "./ScriptStudio.css";
