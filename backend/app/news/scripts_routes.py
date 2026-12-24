@@ -303,10 +303,37 @@ def generate_scripts_batch(request: BatchScriptGenerationRequest, db: Session = 
                 "scripts": result.get("scripts", result.get("generated_scripts", [])),
             })
         except HTTPException as error:
+            detail = error.detail
+            if isinstance(detail, dict):
+                message = str(detail.get("message") or "Script generation was blocked.")
+                problems = detail.get("problems") or []
+                failures = [
+                    {
+                        "position": index + 1,
+                        "article_id": None,
+                        "title": None,
+                        "error": str(problem),
+                        "stage": "editorial_preflight",
+                    }
+                    for index, problem in enumerate(problems)
+                ]
+                next_step = detail.get("next_step")
+            else:
+                message = str(detail)
+                failures = []
+                next_step = None
+
             results.append({
-                "episode_id": episode_id, "status": "failed",
-                "message": str(error.detail), "generated_count": 0,
-                "failed_count": 0, "failures": [], "scripts": [],
+                "episode_id": episode_id,
+                "status": "failed",
+                "message": message,
+                "generated_count": 0,
+                "failed_count": len(failures),
+                "failures": failures,
+                "problems": detail.get("problems", []) if isinstance(detail, dict) else [],
+                "next_step": next_step,
+                "scripts": [],
+                "http_status": error.status_code,
             })
     failed = sum(1 for item in results if item["status"] != "success")
     return {
@@ -348,7 +375,7 @@ def generate_scripts(
                 "message": "Episode failed editorial preflight. No scripts were generated or overwritten.",
                 "episode_id": episode_id,
                 "problems": editorial_problems,
-                "next_step": "Replace the flagged stories with fresh, verified stories from five different Indian states, then approve the episode.",
+                "next_step": "Replace the flagged stories with fresh, verified stories that meet the source and freshness requirements, then approve the episode again.",
             },
         )
 
