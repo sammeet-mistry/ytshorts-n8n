@@ -313,7 +313,7 @@ def stop_automatic_scoring():
 
 @router.post("/score")
 def score_news(
-    batch_size: int = Query(default=2, ge=1, le=5),
+    batch_size: int = Query(default=3, ge=1, le=5),
     db: Session = Depends(get_database)
 ):
 
@@ -413,7 +413,7 @@ def collect_news(db: Session = Depends(get_database)):
 # EXTRACTION HELPER
 # ==================================================
 
-def process_extraction_batch(db: Session, batch_size: int = 2):
+def process_extraction_batch(db: Session, batch_size: int = 3):
 
     articles = (
         db.query(NewsArticle)
@@ -547,7 +547,7 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
 # AUTOMATIC EXTRACTION WORKER
 # ==================================================
 
-def run_automatic_extraction(batch_size: int = 2):
+def run_automatic_extraction(batch_size: int = 3):
 
     try:
 
