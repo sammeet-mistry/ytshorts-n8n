@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, ExternalLink, MapPin, RefreshCw, Save } from "lucide-react";
 import { getLocationReview, getLocationStats, updateArticleLocation } from "./services/api";
 import "./LocationReview.css";
