@@ -439,6 +439,7 @@ def process_extraction_batch(db: Session, batch_size: int = 2):
     article_data = [
         {
             "title": article.title,
+            "url": article.url,
             "source": article.source,
             "summary": article.summary,
             "published_at": article.published_at,
