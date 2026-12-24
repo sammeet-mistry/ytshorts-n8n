@@ -600,58 +600,14 @@ def create_episode_draft(article_ids, db: Session, eligible_count=None):
 
     validate_story_subset(articles)
 
-    # The production SQLite database has a UNIQUE constraint on edition_date.
-    # Treat one date as one edition: update an existing empty draft rather than
-    # attempting a second INSERT that would crash with IntegrityError.
-    edition_date = date.today()
-    episode = (
-        db.query(Episode)
-        .filter(Episode.edition_date == edition_date)
-        .first()
+    # Each click creates a separate episode. Multiple episodes may share a date.
+    episode = Episode(
+        edition_date=date.today(),
+        title="Publicnewsbrief.com",
+        status="draft",
     )
-
-    if episode:
-        if episode.status == "ready":
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    f"Today's edition is already selected: Episode #{episode.id} — "
-                    f"'{episode.title}' ({edition_date.isoformat()}, status: {episode.status}). "
-                    "Open this existing approved edition in Episodes or Script Studio; "
-                    "it cannot be replaced by creating another episode for the same date."
-                ),
-            )
-
-        existing_scripts = (
-            db.query(StoryScript.id)
-            .filter(StoryScript.episode_id == episode.id)
-            .first()
-        )
-        if existing_scripts:
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "A draft already exists for today and has generated scripts. "
-                    "Open that draft and update its stories there so existing scripts "
-                    "are not silently discarded."
-                ),
-            )
-
-        episode.stories.clear()
-        db.flush()
-        episode.title = "Publicnewsbrief.com"
-        episode.status = "draft"
-        episode.approved_at = None
-        message = f"Updated today's existing draft with {len(articles)} selected stories."
-    else:
-        episode = Episode(
-            edition_date=edition_date,
-            title="Publicnewsbrief.com",
-            status="draft",
-        )
-        db.add(episode)
-        db.flush()
-        message = f"Saved {len(articles)} selected stories as an episode draft."
+    db.add(episode)
+    db.flush()
 
     for position, article in enumerate(articles, start=1):
         episode.stories.append(
@@ -662,31 +618,15 @@ def create_episode_draft(article_ids, db: Session, eligible_count=None):
         db.commit()
     except Exception:
         db.rollback()
-        # A concurrent request may have created today's edition after our
-        # initial lookup. Convert that race into a useful conflict, not a 500.
-        concurrent_episode = (
-            db.query(Episode)
-            .filter(Episode.edition_date == edition_date)
-            .first()
-        )
-        if concurrent_episode:
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "Today's edition was created by another request. "
-                    "Refresh the Episodes page and open the existing draft."
-                ),
-            )
         raise
 
     updated = load_episode(db, episode.id)
     return {
         "status": "draft",
-        "message": message,
+        "message": f"Created a new episode draft with {len(articles)} selected stories.",
         "eligible_story_count": eligible_count,
         "episode": episode_payload(updated),
     }
-
 
 @router.post("/episodes/draft")
 def save_episode_draft(request: StorySelectionRequest, db: Session = Depends(get_database)):
