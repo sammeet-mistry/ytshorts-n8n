@@ -1254,7 +1254,7 @@ function SelectionWorkspace({ onOpenStudio }) {
       <div className="panel selection-toolbar">
         <div>
           <strong>{selected.length}/5 stories selected</strong>
-          <p>Each draft creates a new episode. Create as many episodes as needed, including multiple episodes on the same date.</p>
+          <p>One daily edition is maintained per date. Saving again updates today's draft when it is safe to do so.</p>
         </div>
         <button
           className="button button-primary"
