@@ -33,7 +33,7 @@ SCRIPT_SCHEMA = {
         "voice_direction": {"type": "string", "maxLength": 100},
         "visual_plan": {
             "type": "array",
-            "minItems": 2,
+            "minItems": 3,
             "maxItems": 3,
             "items": {
                 "type": "object",
@@ -156,8 +156,15 @@ def editorial_eligibility(stories):
 def build_script_prompt(article, position, total_stories, episode_context):
     slot_start = (position - 1) * 24
     slot_end = position * 24
-    start_time = f"{slot_start // 60}:{slot_start % 60:02d}"
-    end_time = f"{slot_end // 60}:{slot_end % 60:02d}"
+    def format_time(seconds):
+        return f"{seconds // 60:02d}:{seconds % 60:02d}"
+
+    start_time = format_time(slot_start)
+    end_time = format_time(slot_end)
+    visual_timestamps = [
+        f"{format_time(slot_start + beat * 8)}-{format_time(slot_start + (beat + 1) * 8)}"
+        for beat in range(3)
+    ]
 
     return f"""
 /no_think
@@ -171,14 +178,16 @@ OTHER STORIES IN THIS EPISODE (do not repeat their facts):
 STRICT REQUIREMENTS:
 - Return only compact JSON matching the supplied schema; do not add explanations or markdown.
 - Headline: concise, factual, maximum 10 words.
-- Voiceover: aim for 90-100 spoken words. Hard maximum: 120 words. Use fewer only when the supplied facts do not support more.
+- This story has exactly 24 seconds of screen time. Write a natural voiceover of about 48-55 spoken words so it can be read clearly within that slot. Never pad or invent facts. The backend permits up to 120 words, but a longer voiceover will not fit this slot and should be avoided.
 - Use only the article information below. Do not browse or invent facts.
 - Do not treat publisher location as event location.
 - Use only the supplied confirmed state. Never substitute India, a neighbouring state, or the publisher's city.
 - Keep city/district unknown if not explicitly supported.
 - Attribute allegations and claims to the source.
 - No invented dates, quotes, figures, causes, outcomes or coordinates.
-- Include exactly 2 visual beats. Each time must be inside {start_time}-{end_time}.
+- Return exactly 3 visual beats, each an 8-second time RANGE, covering the entire story slot continuously and in order.
+- Use these exact time ranges in the "time" fields: {visual_timestamps[0]}, {visual_timestamps[1]}, {visual_timestamps[2]}.
+- Timestamp format must be MM:SS-MM:SS (for example, 00:00-00:08). Never return a single timestamp.
 - Keep every field concise. The final formatted script must be no more than 2,000 characters.
 - Use simple readable on-screen text. No fake footage or precise pins.
 - Story 1 opens the video; story 5 closes it. No separate intro/outro.
@@ -229,21 +238,53 @@ def parse_and_validate_script(raw, article, position):
         raise RuntimeError(f"Voiceover has {len(words)} words; required range is 42-120.")
 
     visuals = data["visual_plan"]
-    if not isinstance(visuals, list) or len(visuals) not in (2, 3):
-        raise RuntimeError("Visual plan must contain exactly 2 or 3 beats.")
+    if not isinstance(visuals, list) or len(visuals) != 3:
+        raise RuntimeError("Visual plan must contain exactly 3 timestamped beats.")
 
     slot_start = (position - 1) * 24
     slot_end = position * 24
+    previous_end = slot_start
     for beat in visuals:
         timestamp = str(beat.get("time", "")).strip()
-        match = re.fullmatch(r"(\d{1,2}):(\d{2})", timestamp)
+        match = re.fullmatch(
+            r"(\d{1,2}):([0-5]\d)\s*[-–—]\s*(\d{1,2}):([0-5]\d)",
+            timestamp,
+        )
         if not match:
-            raise RuntimeError(f"Invalid visual timestamp: {timestamp or '(blank)'}")
-        seconds = int(match.group(1)) * 60 + int(match.group(2))
-        if not slot_start <= seconds <= slot_end:
-            raise RuntimeError(f"Visual timestamp {timestamp} falls outside this story's {slot_start // 60}:{slot_start % 60:02d}-{slot_end // 60}:{slot_end % 60:02d} slot.")
+            raise RuntimeError(
+                f"Invalid visual timestamp range: {timestamp or '(blank)'}. "
+                "Use MM:SS-MM:SS, for example 00:00-00:08."
+            )
+
+        start_seconds = int(match.group(1)) * 60 + int(match.group(2))
+        end_seconds = int(match.group(3)) * 60 + int(match.group(4))
+        if end_seconds <= start_seconds:
+            raise RuntimeError(f"Visual timestamp range {timestamp} has an invalid end time.")
+        if start_seconds != previous_end:
+            raise RuntimeError(
+                f"Visual timestamp range {timestamp} is out of order or leaves a gap. "
+                "The three 8-second beats must cover the story slot continuously."
+            )
+        if start_seconds < slot_start or end_seconds > slot_end:
+            raise RuntimeError(
+                f"Visual timestamp range {timestamp} falls outside this story's "
+                f"{slot_start // 60:02d}:{slot_start % 60:02d}-"
+                f"{slot_end // 60:02d}:{slot_end % 60:02d} slot."
+            )
+        if end_seconds - start_seconds != 8:
+            raise RuntimeError(f"Visual timestamp range {timestamp} must be exactly 8 seconds.")
         if not beat.get("visual") or not beat.get("on_screen_text"):
             raise RuntimeError("Every visual beat needs a visual and on-screen text.")
+
+        # Store a consistent, zero-padded timestamp in the final saved script.
+        beat["time"] = (
+            f"{start_seconds // 60:02d}:{start_seconds % 60:02d}-"
+            f"{end_seconds // 60:02d}:{end_seconds % 60:02d}"
+        )
+        previous_end = end_seconds
+
+    if previous_end != slot_end:
+        raise RuntimeError("Visual beats do not cover the full 24-second story slot.")
 
     state = resolve_article_state(article) or "Location unconfirmed"
     location = str(data["location"]).strip()
