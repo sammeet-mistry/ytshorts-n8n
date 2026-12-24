@@ -615,8 +615,10 @@ def create_episode_draft(article_ids, db: Session, eligible_count=None):
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"An approved edition already exists for {edition_date.isoformat()}. "
-                    "Create or select a different edition date before generating another."
+                    f"Today's edition is already selected: Episode #{episode.id} — "
+                    f"'{episode.title}' ({edition_date.isoformat()}, status: {episode.status}). "
+                    "Open this existing approved edition in Episodes or Script Studio; "
+                    "it cannot be replaced by creating another episode for the same date."
                 ),
             )
 
