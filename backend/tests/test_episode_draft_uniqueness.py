@@ -1,17 +1,17 @@
 import unittest
 from datetime import date
 
-from fastapi import HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base
-from app.news.models import Episode, NewsArticle
+from app.database_migrations import migrate_episode_date_uniqueness
+from app.news.models import Episode, EpisodeStory, NewsArticle, StoryScript
 from app.news.selection_routes import create_episode_draft
 
 
-class EpisodeDraftUniquenessTests(unittest.TestCase):
+class EpisodeDateMigrationTests(unittest.TestCase):
     def setUp(self):
         self.engine = create_engine(
             "sqlite://",
@@ -19,12 +19,6 @@ class EpisodeDraftUniquenessTests(unittest.TestCase):
             poolclass=StaticPool,
         )
         Base.metadata.create_all(self.engine)
-        # Match the legacy/local SQLite schema that raised the reported error.
-        with self.engine.begin() as connection:
-            connection.execute(text(
-                "CREATE UNIQUE INDEX uq_episodes_edition_date "
-                "ON episodes (edition_date)"
-            ))
         self.Session = sessionmaker(bind=self.engine, expire_on_commit=False)
         self.db = self.Session()
 
@@ -32,10 +26,10 @@ class EpisodeDraftUniquenessTests(unittest.TestCase):
         self.db.close()
         self.engine.dispose()
 
-    def add_article(self, title, url, fingerprint):
+    def add_article(self, title, slug, fingerprint):
         article = NewsArticle(
             title=title,
-            url=url,
+            url=f"https://example.com/{slug}",
             extraction_status="completed",
             event_fingerprint=fingerprint,
         )
@@ -43,42 +37,70 @@ class EpisodeDraftUniquenessTests(unittest.TestCase):
         self.db.commit()
         return article
 
-    def test_second_draft_for_same_date_updates_existing_draft(self):
-        first = self.add_article(
-            "First story", "https://example.com/first", "event-first"
-        )
-        second = self.add_article(
-            "Second story", "https://example.com/second", "event-second"
-        )
+    def add_legacy_unique_constraint(self):
+        with self.engine.begin() as connection:
+            connection.execute(text(
+                "CREATE UNIQUE INDEX uq_episodes_edition_date "
+                "ON episodes (edition_date)"
+            ))
 
-        first_result = create_episode_draft([first.id], self.db)
-        first_episode_id = first_result["episode"]["id"]
-
-        second_result = create_episode_draft([second.id], self.db)
-        self.assertEqual(second_result["episode"]["id"], first_episode_id)
-        self.assertEqual(second_result["episode"]["edition_date"], date.today().isoformat())
-        self.assertEqual(
-            [item["article"]["id"] for item in second_result["episode"]["stories"]],
-            [second.id],
+    def test_migration_preserves_approved_episode_and_scripts_and_allows_second(self):
+        existing_article = self.add_article(
+            "Previously approved story", "approved", "event-approved"
         )
-        self.assertEqual(self.db.query(Episode).count(), 1)
-
-    def test_approved_daily_episode_is_not_overwritten(self):
-        article = self.add_article(
-            "First story", "https://example.com/first", "event-first"
+        new_article = self.add_article(
+            "New episode story", "new", "event-new"
         )
-        self.db.add(Episode(
+        existing = Episode(
             edition_date=date.today(),
-            title="Publicnewsbrief.com",
+            title="Previously approved edition",
             status="ready",
+        )
+        self.db.add(existing)
+        self.db.flush()
+        existing_id = existing.id
+        self.db.add(EpisodeStory(
+            episode_id=existing_id,
+            article_id=existing_article.id,
+            position=1,
         ))
+        script = StoryScript(
+            episode_id=existing_id,
+            article_id=existing_article.id,
+            script_text="Existing approved script",
+            status="approved",
+        )
+        self.db.add(script)
         self.db.commit()
+        script_id = script.id
 
-        with self.assertRaises(HTTPException) as raised:
-            create_episode_draft([article.id], self.db)
+        self.add_legacy_unique_constraint()
+        self.assertTrue(migrate_episode_date_uniqueness(self.engine))
+        self.assertFalse(migrate_episode_date_uniqueness(self.engine))
 
-        self.assertEqual(raised.exception.status_code, 409)
-        self.assertEqual(self.db.query(Episode).count(), 1)
+        result = create_episode_draft([new_article.id], self.db)
+        self.assertNotEqual(result["episode"]["id"], existing_id)
+        self.assertEqual(result["episode"]["edition_date"], date.today().isoformat())
+        self.assertEqual(self.db.query(Episode).count(), 2)
+
+        preserved = self.db.query(Episode).filter(Episode.id == existing_id).one()
+        preserved_script = self.db.query(StoryScript).filter(
+            StoryScript.id == script_id
+        ).one()
+        self.assertEqual(preserved.status, "ready")
+        self.assertEqual(preserved.stories[0].article_id, existing_article.id)
+        self.assertEqual(preserved_script.script_text, "Existing approved script")
+
+    def test_multiple_new_episodes_can_share_the_same_date(self):
+        first_article = self.add_article("First", "first", "event-first")
+        second_article = self.add_article("Second", "second", "event-second")
+
+        first = create_episode_draft([first_article.id], self.db)
+        second = create_episode_draft([second_article.id], self.db)
+
+        self.assertNotEqual(first["episode"]["id"], second["episode"]["id"])
+        self.assertEqual(first["episode"]["edition_date"], second["episode"]["edition_date"])
+        self.assertEqual(self.db.query(Episode).count(), 2)
 
 
 if __name__ == "__main__":
