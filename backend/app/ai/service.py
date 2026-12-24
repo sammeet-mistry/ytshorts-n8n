@@ -60,6 +60,9 @@ def generate_response(
 
         request_arguments: dict[str, Any] = {
             "model": settings.OLLAMA_MODEL,
+            # Qwen3 can place its output in the thinking channel unless disabled.
+            # Script Studio reads message.content, so explicitly disable thinking.
+            "think": False,
             "messages": [
                 {
                     "role": "user",
