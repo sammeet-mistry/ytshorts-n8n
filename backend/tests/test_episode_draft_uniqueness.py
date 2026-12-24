@@ -75,8 +75,12 @@ class EpisodeDateMigrationTests(unittest.TestCase):
         script_id = script.id
 
         self.add_legacy_unique_constraint()
+        # Release the in-memory SQLite connection before the migration opens
+        # its own connection to rebuild the table.
+        self.db.close()
         self.assertTrue(migrate_episode_date_uniqueness(self.engine))
         self.assertFalse(migrate_episode_date_uniqueness(self.engine))
+        self.db = self.Session()
 
         result = create_episode_draft([new_article.id], self.db)
         self.assertNotEqual(result["episode"]["id"], existing_id)
