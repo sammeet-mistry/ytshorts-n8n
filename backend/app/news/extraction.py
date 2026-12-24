@@ -2,6 +2,7 @@
 import json
 import re
 from datetime import date, time
+from time import perf_counter
 from typing import Any
 
 from app.ai.service import client
@@ -741,7 +742,7 @@ ARTICLES:
 """
 
     raw_results = []
-    started = time.perf_counter()
+    started = perf_counter()
     try:
         response = client.chat(
             model=settings.OLLAMA_MODEL,
@@ -769,7 +770,7 @@ ARTICLES:
         print(f"Batch extraction failed; using individual fallback: {error}", flush=True)
         raw_results = []
 
-    batch_elapsed = time.perf_counter() - started
+    batch_elapsed = perf_counter() - started
     print(
         f"Extraction batch: {len(articles)} article(s), "
         f"{len(raw_results)} result(s), {batch_elapsed:.2f}s",
@@ -781,7 +782,7 @@ ARTICLES:
         raw_result = raw_results[index] if index < len(raw_results) else None
 
         if not has_valid_extraction_confidence(raw_result):
-            retry_started = time.perf_counter()
+            retry_started = perf_counter()
             print(
                 f"Extraction row {index + 1}/{len(articles)} invalid or missing; "
                 "retrying this article individually.",
@@ -790,7 +791,7 @@ ARTICLES:
             raw_result = call_extraction_model(article)
             print(
                 f"Individual fallback {index + 1} completed in "
-                f"{time.perf_counter() - retry_started:.2f}s",
+                f"{perf_counter() - retry_started:.2f}s",
                 flush=True,
             )
 
