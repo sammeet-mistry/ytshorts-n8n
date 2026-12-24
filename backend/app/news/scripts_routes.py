@@ -27,10 +27,10 @@ MEANINGFUL_UPDATES = {"true", "yes", "meaningful", "significant", "updated", "co
 SCRIPT_SCHEMA = {
     "type": "object",
     "properties": {
-        "headline": {"type": "string"},
-        "location": {"type": "string"},
-        "voiceover": {"type": "string"},
-        "voice_direction": {"type": "string"},
+        "headline": {"type": "string", "maxLength": 100},
+        "location": {"type": "string", "maxLength": 120},
+        "voiceover": {"type": "string", "maxLength": 650},
+        "voice_direction": {"type": "string", "maxLength": 100},
         "visual_plan": {
             "type": "array",
             "minItems": 2,
@@ -39,13 +39,13 @@ SCRIPT_SCHEMA = {
                 "type": "object",
                 "properties": {
                     "time": {"type": "string"},
-                    "visual": {"type": "string"},
-                    "on_screen_text": {"type": "string"},
+                    "visual": {"type": "string", "maxLength": 180},
+                    "on_screen_text": {"type": "string", "maxLength": 70},
                 },
                 "required": ["time", "visual", "on_screen_text"],
             },
         },
-        "editor_flag": {"type": "string"},
+        "editor_flag": {"type": "string", "maxLength": 160},
     },
     "required": [
         "headline", "location", "voiceover", "voice_direction",
@@ -55,7 +55,7 @@ SCRIPT_SCHEMA = {
 
 
 class ScriptUpdate(BaseModel):
-    script_text: str = Field(min_length=20, max_length=4000)
+    script_text: str = Field(min_length=20, max_length=2000)
 
 
 class BatchScriptGenerationRequest(BaseModel):
@@ -169,7 +169,7 @@ OTHER STORIES IN THIS EPISODE (do not repeat their facts):
 {episode_context}
 
 STRICT REQUIREMENTS:
-- Return only JSON matching the supplied schema.
+- Return only compact JSON matching the supplied schema; do not add explanations or markdown.
 - Headline: concise, factual, maximum 10 words.
 - Voiceover: 42 to 50 spoken words. Aim for 46-48.
 - Use only the article information below. Do not browse or invent facts.
@@ -178,7 +178,8 @@ STRICT REQUIREMENTS:
 - Keep city/district unknown if not explicitly supported.
 - Attribute allegations and claims to the source.
 - No invented dates, quotes, figures, causes, outcomes or coordinates.
-- Include exactly 2 or 3 visual beats. Each time must be inside {start_time}-{end_time}.
+- Include exactly 2 visual beats. Each time must be inside {start_time}-{end_time}.
+- Keep every field concise. The final formatted script must be no more than 2,000 characters.
 - Use simple readable on-screen text. No fake footage or precise pins.
 - Story 1 opens the video; story 5 closes it. No separate intro/outro.
 - Do not write source URL in the JSON; backend adds the verified URL from the database.
@@ -407,27 +408,20 @@ def generate_scripts(
                     pass
 
             prompt = build_script_prompt(article, position, 5, episode_context)
-            last_error = None
-            script_text = None
+            # One bounded model call per story. Failed stories are reported for an explicit retry,
+            # avoiding a second long inference call that can stall the whole episode.
+            raw = generate_response(
+                prompt,
+                num_predict=450,
+                output_format=SCRIPT_SCHEMA,
+            )
+            script_text = parse_and_validate_script(raw, article, position)
 
-            # One automatic retry for empty, malformed, or incomplete output.
-            for attempt in range(2):
-                try:
-                    raw = generate_response(
-                        prompt,
-                        num_predict=900,
-                        output_format=SCRIPT_SCHEMA,
-                    )
-                    script_text = parse_and_validate_script(raw, article, position)
-                    break
-                except Exception as error:
-                    last_error = error
-
-            if script_text is None:
-                raise RuntimeError(str(last_error or "Script generation failed."))
-
-            if len(script_text) > 4000:
-                raise RuntimeError("Validated script exceeded the 4,000-character storage limit.")
+            if len(script_text) > 2000:
+                raise RuntimeError(
+                    f"Validated script is {len(script_text)} characters; maximum is 2,000. "
+                    "Shorten the visual directions and editor flag."
+                )
 
             if existing:
                 existing.script_text = script_text
