@@ -403,7 +403,7 @@ export default function App() {
           <div className="edition-card">
             <div className="edition-label">DAILY EDITION</div>
             <div className="edition-number">05 <span>/ 05</span></div>
-            <p>Five stories. Five states. One day.</p>
+            <p>Five stories. One daily edition.</p>
           </div>
 
           <button
