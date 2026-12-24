@@ -21,10 +21,12 @@ import NewsroomCleanup from "./NewsroomCleanup";
 import ScriptStudio from "./ScriptStudio";
 import EpisodeManagement from "./EpisodeManagement";
 import LocationReview from "./LocationReview";
+import CollectionStudio from "./CollectionStudio";
 
 const navigation = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "newsroom", label: "Newsroom", icon: Newspaper },
+  { id: "collection", label: "Collection Studio", icon: ArrowDownToLine },
   { id: "trending", label: "Trending intelligence", icon: Activity },
   { id: "verification", label: "Verification", icon: ShieldCheck },
   { id: "locations", label: "Location intelligence", icon: MapPinned },
@@ -488,13 +490,7 @@ export default function App() {
                 <button
                   className="button button-primary"
                   disabled={!!busy}
-                  onClick={() =>
-                    runAction(
-                      "collect",
-                      collectNews,
-                      "News collection completed."
-                    )
-                  }
+                  onClick={() => setActiveTab("collection")}
                 >
                   {busy === "collect"
                     ? <LoaderCircle className="spin" size={17} />
@@ -666,6 +662,8 @@ export default function App() {
             </>
           )}
 
+          {activeTab === "collection" && <CollectionStudio onComplete={refreshData} />}
+
           {activeTab === "newsroom" && (
             <>
               <div className="welcome-row">
@@ -686,7 +684,7 @@ export default function App() {
                     )
                   }
                 >
-                  <ArrowDownToLine size={17} /> Collect news
+                  <ArrowDownToLine size={17} /> Configure collection
                 </button>
               </div>
 
