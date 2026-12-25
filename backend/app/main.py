@@ -31,6 +31,7 @@ from app.news.trending_analytics import router as trending_analytics_router
 from app.news.location_routes import router as location_router
 from app.news.collection_routes import router as collection_router
 from app.audio.routes import router as audio_router
+from app.video.routes import router as video_router
 
 
 # Create missing tables and safely add classification columns to older SQLite databases.
@@ -90,6 +91,7 @@ app.include_router(trending_analytics_router)
 app.include_router(location_router)
 app.include_router(collection_router)
 app.include_router(audio_router)
+app.include_router(video_router)
 
 
 @app.get("/")
