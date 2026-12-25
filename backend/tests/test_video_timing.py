@@ -1,0 +1,56 @@
+import unittest
+
+from app.video.routes import parse_visual_plan
+
+
+class VideoTimelineTests(unittest.TestCase):
+    def test_episode_relative_ranges_map_to_story_audio(self):
+        script = """VISUAL PLAN:
+00:24-00:32 — Parliament exterior | On-screen: Banking Bill
+00:32-00:40 — Lok Sabha chamber | On-screen: Debate
+00:40-00:48 — Committee papers | On-screen: Next steps
+SOURCE: Example | https://example.com
+"""
+        beats = parse_visual_plan(script, 24.0, 2)
+        self.assertEqual(len(beats), 3)
+        self.assertEqual(beats[0]["start_seconds"], 0.0)
+        self.assertEqual(beats[-1]["end_seconds"], 24.0)
+        self.assertAlmostEqual(beats[0]["end_seconds"], 8.0)
+        self.assertAlmostEqual(beats[1]["start_seconds"], 8.0)
+        self.assertAlmostEqual(beats[1]["end_seconds"], 16.0)
+
+    def test_timestamp_only_beats_are_supported(self):
+        script = """VISUAL PLAN:
+00:24 — Parliament exterior | On-screen: Banking Bill
+00:32 — Lok Sabha chamber | On-screen: Debate
+00:40 — Committee papers | On-screen: Next steps
+SOURCE: Example | https://example.com
+"""
+        beats = parse_visual_plan(script, 30.0, 2)
+        self.assertEqual(len(beats), 3)
+        self.assertEqual(beats[0]["start_seconds"], 0.0)
+        self.assertEqual(beats[0]["end_seconds"], 10.0)
+        self.assertEqual(beats[1]["end_seconds"], 20.0)
+        self.assertEqual(beats[2]["end_seconds"], 30.0)
+
+    def test_gap_or_overlap_is_rejected(self):
+        script = """VISUAL PLAN:
+00:24-00:31 — Parliament exterior | On-screen: Banking Bill
+00:32-00:40 — Lok Sabha chamber | On-screen: Debate
+00:40-00:48 — Committee papers | On-screen: Next steps
+SOURCE: Example | https://example.com
+"""
+        self.assertEqual(parse_visual_plan(script, 24.0, 2), [])
+
+    def test_wrong_story_slot_is_rejected(self):
+        script = """VISUAL PLAN:
+00:00-00:08 — First | On-screen: One
+00:08-00:16 — Second | On-screen: Two
+00:16-00:24 — Third | On-screen: Three
+SOURCE: Example | https://example.com
+"""
+        self.assertEqual(parse_visual_plan(script, 24.0, 2), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
