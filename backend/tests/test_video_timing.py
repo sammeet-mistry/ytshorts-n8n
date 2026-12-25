@@ -76,5 +76,43 @@ SOURCE: Example | https://example.com
         self.assertEqual(parse_visual_plan(script, 30.0, 5), [])
 
 
+    def test_markdown_numbered_en_dash_visual_plan(self):
+        script = """VISUAL PLAN:
+1. 00:00–00:06 — 'Stalin writes Centre' on dark background | On-screen: Stalin writes Centre
+2. 00:06–00:13 — Mekedatu project wildlife clearance with water droplet icon | On-screen: Mekedatu project wildlife clearance
+3. 00:13–00:19 — Cauvery rights water flow animation | On-screen: No backdoor clearances for Cauvery rights
+SOURCE: Example | https://example.com
+"""
+        beats = parse_visual_plan(script, 19.5, 1)
+        self.assertEqual(len(beats), 3)
+        self.assertEqual(beats[-1]["end_seconds"], 19.5)
+        self.assertEqual(beats[0]["visual"], "Stalin writes Centre' on dark background")
+        self.assertEqual(beats[0]["on_screen_text"], "Stalin writes Centre")
+
+    def test_combined_visual_text_is_split_not_duplicated(self):
+        script = """VISUAL PLAN:
+00:00-00:06 — Parliament exterior | On-screen: Banking Bill
+00:06-00:13 — Lok Sabha chamber | On-screen: Debate
+00:13-00:20 — Committee papers | On-screen: Next steps
+SOURCE: Example | https://example.com
+"""
+        beats = parse_visual_plan(script, 35.2, 2)
+        self.assertEqual(len(beats), 3)
+        self.assertEqual(beats[0]["visual"], "Parliament exterior")
+        self.assertEqual(beats[0]["on_screen_text"], "Banking Bill")
+
+    def test_story_relative_timestamp_only_plan_uses_audio_end(self):
+        script = """VISUAL PLAN:
+00:00 — Parliament exterior
+00:08 — Lok Sabha chamber
+00:17 — Committee papers
+SOURCE: Example | https://example.com
+"""
+        beats = parse_visual_plan(script, 35.2, 2)
+        self.assertEqual(len(beats), 3)
+        self.assertEqual(beats[0]["start_seconds"], 0.0)
+        self.assertEqual(beats[-1]["end_seconds"], 35.2)
+
+
 if __name__ == "__main__":
     unittest.main()
