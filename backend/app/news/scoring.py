@@ -73,7 +73,6 @@ MODEL_OPTIONS = {
     "num_ctx": 2048,
     "num_predict": 1024,
     "num_batch": 128,
-    "num_gpu": 0,
 }
 
 
@@ -287,7 +286,7 @@ def call_scoring_model(articles: list) -> list:
     )
 
     print(
-        "Inference mode: CPU",
+        "Inference mode: Ollama automatic device selection",
         flush=True,
     )
 
