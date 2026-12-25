@@ -249,3 +249,12 @@ export const getAudioFileUrl = (fileUrl) =>
 
 export const getVideoManifest = (episodeId) =>
   request(`/video/episode/${episodeId}/manifest`);
+
+export const startVideoRender = (episodeId) =>
+  request(`/video/episode/${episodeId}/render`, { method: "POST" });
+
+export const getVideoRenderStatus = (renderId) =>
+  request(`/video/renders/${renderId}`);
+
+export const getVideoRenderDownloadUrl = (renderId) =>
+  `${API_BASE_URL}/video/renders/${renderId}/download`;
