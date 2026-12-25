@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUp,
+  Activity, AlertCircle, ArrowDownToLine, ArrowRight, ArrowUp, AudioLines,
   CheckCircle2, ChevronRight, Database, FileCheck2,
   LayoutDashboard, LoaderCircle, Menu, Newspaper,
   Play, RefreshCw, Search, Settings, ShieldCheck, Sparkles, MapPinned,
@@ -22,6 +22,7 @@ import ScriptStudio from "./ScriptStudio";
 import EpisodeManagement from "./EpisodeManagement";
 import LocationReview from "./LocationReview";
 import CollectionStudio from "./CollectionStudio";
+import VoiceoverStudio from "./VoiceoverStudio";
 
 const navigation = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -33,6 +34,7 @@ const navigation = [
   { id: "selection", label: "Story selection", icon: FileCheck2 },
   { id: "episodes", label: "Episode management", icon: Database },
   { id: "studio", label: "Video studio", icon: Video },
+  { id: "voiceover", label: "Voiceover Studio", icon: AudioLines },
 ];
 
 function formatDate(value) {
@@ -1083,6 +1085,7 @@ export default function App() {
 
           {activeTab === "locations" && <LocationReview />}
           {activeTab === "studio" && <ScriptStudio />}
+          {activeTab === "voiceover" && <VoiceoverStudio />}
 
           {activeTab === "episodes" && <EpisodeManagement onOpenStudio={(id) => {
             window.sessionStorage.setItem("publicnewsbrief_episode_id", String(id));

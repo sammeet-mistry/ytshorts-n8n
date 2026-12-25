@@ -216,3 +216,29 @@ export const runFilteredCollection = (payload) => request("/news/collection/run"
   method: "POST",
   body: JSON.stringify(payload),
 });
+
+
+// ==================================================
+// SARVAM VOICEOVER STUDIO
+// ==================================================
+
+export const getEpisodeAudio = (episodeId) =>
+  request(`/audio/episode/${episodeId}`);
+
+export const generateVoiceover = (scriptId, settings = {}) =>
+  request(`/audio/generate/${scriptId}`, {
+    method: "POST",
+    body: JSON.stringify(settings),
+  });
+
+export const generateEpisodeVoiceovers = (episodeId, settings = {}) =>
+  request(`/audio/generate-batch/${episodeId}`, {
+    method: "POST",
+    body: JSON.stringify(settings),
+  });
+
+export const approveVoiceover = (audioId) =>
+  request(`/audio/${audioId}/approve`, { method: "POST" });
+
+export const getAudioFileUrl = (fileUrl) =>
+  fileUrl ? `${API_BASE_URL}${fileUrl}` : "";

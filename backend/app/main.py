@@ -14,6 +14,7 @@ from app.news.models import (
     EpisodeStory,
     StoryScript,
 )
+from app.audio.models import StoryAudio
 
 # Import application routers.
 from app.ai.routes import router as ai_router
@@ -29,6 +30,7 @@ from app.news.trending_routes import router as trending_router
 from app.news.trending_analytics import router as trending_analytics_router
 from app.news.location_routes import router as location_router
 from app.news.collection_routes import router as collection_router
+from app.audio.routes import router as audio_router
 
 
 # Create missing tables and safely add classification columns to older SQLite databases.
@@ -87,6 +89,7 @@ app.include_router(trending_router)
 app.include_router(trending_analytics_router)
 app.include_router(location_router)
 app.include_router(collection_router)
+app.include_router(audio_router)
 
 
 @app.get("/")
@@ -109,5 +112,6 @@ def health():
         "extraction_engine": "registered",
         "verification_engine": "registered",
         "editorial_selection_engine": "registered",
-        "script_engine": "registered"
+        "script_engine": "registered",
+        "voiceover_engine": "registered"
     }
