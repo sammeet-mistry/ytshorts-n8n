@@ -1,3 +1,4 @@
+import hashlib
 import re
 import wave
 from datetime import datetime
@@ -54,6 +55,10 @@ def serialize_audio(item: StoryAudio) -> dict:
         "provider": item.provider,
         "model": item.model,
         "speaker": item.speaker,
+        "pace": item.pace,
+        "pitch": item.pitch,
+        "loudness": item.loudness,
+        "temperature": item.temperature,
         "language_code": item.language_code,
         "audio_format": item.audio_format,
         "file_size_bytes": item.file_size_bytes,
@@ -125,6 +130,11 @@ def generate_for_script(script_id: int, db: Session, options: VoiceSettings) -> 
         provider="sarvam",
         model=MODEL_ID,
         speaker=options.speaker,
+        pace=options.pace,
+        pitch=options.pitch,
+        loudness=options.loudness,
+        temperature=options.temperature,
+        script_hash=hashlib.sha256(narration.encode("utf-8")).hexdigest(),
         language_code="en-IN",
         audio_format="wav",
         audio_path="",
@@ -255,7 +265,9 @@ def approve_audio(audio_id: int, db: Session = Depends(get_database)):
     if record.status != "completed":
         raise HTTPException(status_code=400, detail="Only completed voiceovers can be approved.")
     script = db.query(StoryScript).filter(StoryScript.id == record.script_id).first()
-    if not script or script.updated_at != record.script_updated_at:
+    current_narration = extract_voiceover(script.script_text) if script else ""
+    current_hash = hashlib.sha256(current_narration.encode("utf-8")).hexdigest() if current_narration else ""
+    if not script or current_hash != record.script_hash:
         raise HTTPException(status_code=409, detail="The script changed after this voiceover was generated. Regenerate it before approval.")
     db.query(StoryAudio).filter(
         StoryAudio.script_id == record.script_id,
