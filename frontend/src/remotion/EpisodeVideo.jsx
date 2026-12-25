@@ -159,7 +159,8 @@ export function EpisodeVideo({ episode_id, stories = [], episode_date = "" }) {
 
   const phase = frame < introFrames ? "intro" : frame >= introFrames + totalStoryFrames ? "outro" : "story";
   const currentStory = storyIndex >= 0 ? stories[storyIndex] : null;
-  const previousStory = storyIndex > 0 ? stories[storyIndex - 1] : null;
+  const previousStory = storyIndex > 0 ? stories[storyIndex - 1] : phase === "outro" ? stories[stories.length - 1] : null;
+  const storyProgress = storyIndex >= 0 ? (frame - storyStart) / Math.max(1, durations[storyIndex]) : 0;
   const introProgress = Math.min(1, frame / Math.max(1, introFrames));
   const outroProgress = phase === "outro"
     ? Math.min(1, (frame - introFrames - totalStoryFrames) / Math.max(1, outroFrames))
@@ -173,6 +174,7 @@ export function EpisodeVideo({ episode_id, stories = [], episode_date = "" }) {
         previousStory={previousStory}
         phase={phase}
         progress={phase === "intro" ? introProgress : outroProgress}
+        storyProgress={storyProgress}
       />
       <div className="pnb-globe-shade" />
       {phase === "intro" && <Intro dateText={episodeDate} progress={introProgress} />}
