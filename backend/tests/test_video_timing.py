@@ -86,7 +86,7 @@ SOURCE: Example | https://example.com
         beats = parse_visual_plan(script, 19.5, 1)
         self.assertEqual(len(beats), 3)
         self.assertEqual(beats[-1]["end_seconds"], 19.5)
-        self.assertEqual(beats[0]["visual"], "Stalin writes Centre' on dark background")
+        self.assertEqual(beats[0]["visual"], "'Stalin writes Centre' on dark background")
         self.assertEqual(beats[0]["on_screen_text"], "Stalin writes Centre")
 
     def test_combined_visual_text_is_split_not_duplicated(self):
