@@ -294,6 +294,11 @@ def _render_job_payload(episode_id: int, db: Session, render_id: int) -> dict:
             "position": story.position,
             "title": story.article.title,
             "state": story.article.state or "",
+            "city": story.article.city or story.article.district or "STATE-WIDE",
+            "source": story.article.source or "PUBLIC NEWS BRIEF",
+            "summary": story.article.summary or "",
+            "published_at": story.article.published_at.isoformat() if story.article.published_at else None,
+            "region": "INDIA",
             "narration": narration,
             "audio_src": f"render-assets/{asset_name}",
             "duration_seconds": float(audio.duration_seconds),
@@ -303,10 +308,12 @@ def _render_job_payload(episode_id: int, db: Session, render_id: int) -> dict:
             "article_id": story.article_id,
         })
     total_duration = sum(item["duration_seconds"] for item in render_stories)
+    episode = db.query(Episode).filter(Episode.id == episode_id).first()
     return {
         "episode_id": episode_id,
         "render_id": render_id,
         "title": "Publicnewsbrief.com",
+        "episode_date": episode.edition_date.strftime("%d %B %Y"),
         "width": 1080,
         "height": 1920,
         "fps": 30,
