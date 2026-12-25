@@ -50,12 +50,13 @@ def _clean_visual_chunk(chunk: str) -> tuple[str, str]:
     return visual, on_screen
 
 
-def parse_visual_plan(script_text: str, audio_duration: float) -> list[dict]:
-    if not script_text or audio_duration <= 0:
+def parse_visual_plan(script_text: str, audio_duration: float, story_position: int) -> list[dict]:
+    """Map episode-relative visual timestamps onto this story's measured WAV timeline."""
+    if not script_text or audio_duration <= 0 or not 1 <= story_position <= 5:
         return []
 
     section = re.search(
-        r"VISUAL PLAN\s*:\s*(.*?)(?=\n\s*(?:SOURCE|EDITOR FLAG)\s*:|$)",
+        r"VISUAL PLAN\\s*:\\s*(.*?)(?=\\n\\s*(?:SOURCE|EDITOR FLAG)\\s*:|$)",
         script_text,
         re.IGNORECASE | re.DOTALL,
     )
@@ -63,49 +64,42 @@ def parse_visual_plan(script_text: str, audio_duration: float) -> list[dict]:
         return []
 
     plan_text = section.group(1).strip()
-    # Supported formats:
-    # 0:24 — Visual description | On-screen: ...
-    # 0:24-0:30 — Visual description | On-screen: ...
-    # 00:24 – 00:30: Visual description
     timestamp_re = re.compile(
-        r"(?m)^\s*(?:[-*•]\s*)?"
-        r"(?P<start_min>\d{1,2}):(?P<start_sec>[0-5]\d)"
-        r"(?:\s*[-–—]\s*(?P<end_min>\d{1,2}):(?P<end_sec>[0-5]\d))?"
-        r"\s*(?:[—–:]\s*)?"
+        r"(?m)^\\s*(?:[-*•]\\s*)?"
+        r"(?P<start_min>\\d{1,2}):(?P<start_sec>[0-5]\\d)"
+        r"(?:\\s*[-–—]\\s*(?P<end_min>\\d{1,2}):(?P<end_sec>[0-5]\\d))?"
+        r"\\s*(?:[—–:]\\s*)?"
     )
     matches = list(timestamp_re.finditer(plan_text))
-    if not matches:
+    if len(matches) != 3:
         return []
 
+    slot_start = (story_position - 1) * 24
+    slot_end = story_position * 24
     beats = []
     for index, time_match in enumerate(matches):
         start = int(time_match.group("start_min")) * 60 + int(time_match.group("start_sec"))
         explicit_end = None
         if time_match.group("end_min") is not None:
             explicit_end = int(time_match.group("end_min")) * 60 + int(time_match.group("end_sec"))
-
         chunk_end = matches[index + 1].start() if index + 1 < len(matches) else len(plan_text)
         chunk = plan_text[time_match.end():chunk_end].strip()
-        chunk = re.sub(r"^[\s•*–—-]+", "", chunk)
-        chunk = re.sub(r"^(?:visual|scene)\s*:\s*", "", chunk, flags=re.IGNORECASE)
-
+        chunk = re.sub(r"^[\\s•*–—-]+", "", chunk)
+        chunk = re.sub(r"^(?:visual|scene)\\s*:\\s*", "", chunk, flags=re.IGNORECASE)
         label = re.search(
-            r"(?:\|\s*)?(?:on[- ]screen(?:\s+text)?|screen\s+text|text)\s*:\s*",
+            r"(?:\\|\\s*)?(?:on[- ]screen(?:\\s+text)?|screen\\s+text|text)\\s*:\\s*",
             chunk,
             re.IGNORECASE,
         )
         if label:
-            visual = chunk[:label.start()].strip(" \t|—–-")
+            visual = chunk[:label.start()].strip(" \\t|—–-")
             on_screen = chunk[label.end():].strip()
         else:
-            visual = chunk.strip()
-            on_screen = ""
-
-        visual = re.sub(r"^[\s•*]+|[\s•*]+$", "", visual)
-        on_screen = re.sub(r"^[\s•*]+|[\s•*]+$", "", on_screen)
+            visual, on_screen = chunk.strip(), ""
+        visual = re.sub(r"^[\\s•*]+|[\\s•*]+$", "", visual)
+        on_screen = re.sub(r"^[\\s•*]+|[\\s•*]+$", "", on_screen)
         if not visual and not on_screen:
-            continue
-
+            return []
         beats.append({
             "script_start_seconds": start,
             "script_end_seconds": explicit_end,
@@ -113,50 +107,20 @@ def parse_visual_plan(script_text: str, audio_duration: float) -> list[dict]:
             "on_screen_text": on_screen,
         })
 
-    if not beats:
-        return []
-
-    beats.sort(key=lambda item: item["script_start_seconds"])
-    planned_start = beats[0]["script_start_seconds"]
-    # For timestamp-only beats, the next timestamp marks the next scene start;
-    # the final scene runs to the end of the measured voiceover.
-    explicit_ends = [
-        item["script_end_seconds"]
-        for item in beats
-        if item["script_end_seconds"] is not None
-    ]
-    last = beats[-1]
-    if last["script_end_seconds"] is not None:
-        inferred_final_end = last["script_end_seconds"]
-    elif len(beats) > 1:
-        # When the last beat has no explicit end, continue it for the
-        # previous beat's interval. The final result is then scaled to WAV.
-        inferred_final_end = last["script_start_seconds"] + (
-            last["script_start_seconds"] - beats[-2]["script_start_seconds"]
-        )
-    else:
-        inferred_final_end = last["script_start_seconds"] + 1
-
-    planned_end = max(explicit_ends + [inferred_final_end])
-    if planned_end <= planned_start:
-        planned_end = planned_start + 1
-
-    scale = audio_duration / (planned_end - planned_start)
+    previous_end = slot_start
     for index, beat in enumerate(beats):
         start = beat["script_start_seconds"]
         end = beat["script_end_seconds"]
         if end is None:
-            end = (
-                beats[index + 1]["script_start_seconds"]
-                if index + 1 < len(beats)
-                else planned_end
-            )
-        # Clamp to the available planned interval and keep scenes sequential.
-        scaled_start = (start - planned_start) * scale
-        scaled_end = (end - planned_start) * scale
-        beat["start_seconds"] = round(max(0.0, scaled_start), 3)
-        beat["end_seconds"] = round(min(audio_duration, max(scaled_start, scaled_end)), 3)
+            end = beats[index + 1]["script_start_seconds"] if index + 1 < len(beats) else slot_end
+        if start != previous_end or end <= start or start < slot_start or end > slot_end:
+            return []
+        beat["start_seconds"] = round((start - slot_start) / 24 * audio_duration, 3)
+        beat["end_seconds"] = round((end - slot_start) / 24 * audio_duration, 3)
+        previous_end = end
 
+    if previous_end != slot_end:
+        return []
     beats[-1]["end_seconds"] = round(audio_duration, 3)
     return beats
 
@@ -185,7 +149,7 @@ def serialize_story(story: EpisodeStory, script: StoryScript | None, audio: Stor
         problems.append("Approved voiceover file is missing from project storage.")
 
     duration = float(audio.duration_seconds or 0) if audio else 0
-    visual_plan = parse_visual_plan(script.script_text, duration) if script and duration else []
+    visual_plan = parse_visual_plan(script.script_text, duration, story.position) if script and duration else []
     if script and not visual_plan:
         problems.append("Script visual plan could not be parsed. Check that each visual beat has a timestamp and visual description.")
 
