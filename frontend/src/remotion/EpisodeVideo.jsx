@@ -54,7 +54,13 @@ function Logo() {
   );
 }
 
-function Intro({ dateText, progress }) {
+function editionLabel(editionType) {
+  if (editionType === "national") return "NATIONAL NEWS";
+  if (editionType === "mixed") return "INDIA · NATIONAL & STATE NEWS";
+  return "STATE NEWS";
+}
+
+function Intro({ dateText, progress, editionType }) {
   return (
     <AbsoluteFill className="pnb-intro">
       <div className="pnb-intro-lockup" style={{ opacity: interpolate(progress, [0.02, 0.18], [0, 1], { extrapolateRight: "clamp" }) }}>
@@ -63,14 +69,14 @@ function Intro({ dateText, progress }) {
       <div className="pnb-intro-title">
         <div style={{ opacity: interpolate(progress, [0.08, 0.3], [0, 1], { extrapolateRight: "clamp" }) }}>The day's</div>
         <strong style={{ opacity: interpolate(progress, [0.2, 0.45], [0, 1], { extrapolateRight: "clamp" }) }}>Top <em>5</em></strong>
-        <div className="pnb-state-news" style={{ opacity: interpolate(progress, [0.35, 0.58], [0, 1], { extrapolateRight: "clamp" }) }}>State News</div>
+        <div className="pnb-state-news" style={{ opacity: interpolate(progress, [0.35, 0.58], [0, 1], { extrapolateRight: "clamp" }) }}>{editionLabel(editionType)}</div>
         <span className="pnb-date-pill" style={{ opacity: interpolate(progress, [0.52, 0.75], [0, 1], { extrapolateRight: "clamp" }) }}>{dateText}</span>
       </div>
     </AbsoluteFill>
   );
 }
 
-function Outro({ progress }) {
+function Outro({ progress, editionType }) {
   return (
     <AbsoluteFill className="pnb-outro">
       <div className="pnb-outro-stack">
@@ -79,8 +85,8 @@ function Outro({ progress }) {
           <Logo /> PUBLIC NEWS <span className="pnb-tag">BRIEF</span>
         </div>
         <div className="pnb-thanks" style={{ opacity: interpolate(progress, [0.32, 0.55], [0, 1], { extrapolateRight: "clamp" }) }}>Thanks for watching</div>
-        <div className="pnb-outro-sub" style={{ opacity: interpolate(progress, [0.45, 0.68], [0, 1], { extrapolateRight: "clamp" }) }}>State news, in a brief.</div>
-        <div className="pnb-follow" style={{ opacity: interpolate(progress, [0.58, 0.82], [0, 1], { extrapolateRight: "clamp" }) }}>Follow for your daily state news brief</div>
+        <div className="pnb-outro-sub" style={{ opacity: interpolate(progress, [0.45, 0.68], [0, 1], { extrapolateRight: "clamp" }) }}>{editionType === "national" ? "India's top national stories, in a brief." : editionType === "mixed" ? "National and state news, in a brief." : "India's top state stories, in a brief."}</div>
+        <div className="pnb-follow" style={{ opacity: interpolate(progress, [0.58, 0.82], [0, 1], { extrapolateRight: "clamp" }) }}>Follow for your daily news brief</div>
       </div>
     </AbsoluteFill>
   );
@@ -107,7 +113,7 @@ function StorySegment({ story, index, totalStories }) {
       <div className="pnb-shade" />
       <header className="pnb-top">
         <div className="pnb-brand"><Logo /> PUBLIC NEWS <span className="pnb-tag">BRIEF</span></div>
-        <div className="pnb-live"><i /> TOP 5 STATE NEWS</div>
+        <div className="pnb-live"><i /> {story.geo_scope === "national" ? "NATIONAL NEWS" : story.geo_scope === "state" ? "STATE NEWS" : "INDIA NEWS"}</div>
       </header>
       <div className="pnb-progress">
         {Array.from({ length: totalStories }).map((_, segment) => (
@@ -115,12 +121,12 @@ function StorySegment({ story, index, totalStories }) {
         ))}
       </div>
       <div className="pnb-top-caption">
-        <div className="pnb-eyebrow">{safeText(story.region, regionForState(story.state))} · STATE {String(index + 1).padStart(2, "0")} OF {String(totalStories).padStart(2, "0")}</div>
-        <div className="pnb-headline-caption">{safeText(story.state).toUpperCase()}</div>
+        <div className="pnb-eyebrow">{story.geo_scope === "national" ? "INDIA · NATIONAL" : safeText(story.region, regionForState(story.state))} · STORY {String(index + 1).padStart(2, "0")} OF {String(totalStories).padStart(2, "0")}</div>
+        <div className="pnb-headline-caption">{story.geo_scope === "national" ? "NATIONAL UPDATE" : safeText(story.state, "INDIA").toUpperCase()}</div>
       </div>
       <div className="pnb-location-tag">
-        <span>🇮🇳</span><strong>{safeText(story.state, "INDIA")}</strong>
-        <small>{safeText(story.city, "STATE-WIDE")}</small>
+        <span>🇮🇳</span><strong>{story.geo_scope === "national" ? "ACROSS INDIA" : safeText(story.state, "LOCATION UNCONFIRMED")}</strong>
+        <small>{story.geo_scope === "national" ? "NATIONAL" : safeText(story.city, "STATE-WIDE")}</small>
       </div>
       <article className="pnb-story-card">
         <div className="pnb-card-head">
@@ -143,7 +149,7 @@ function StorySegment({ story, index, totalStories }) {
   );
 }
 
-export function EpisodeVideo({ stories = [], episode_date = "" }) {
+export function EpisodeVideo({ stories = [], episode_date = "", edition_type = "mixed" }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const introFrames = Math.round(INTRO_SECONDS * fps);
@@ -185,13 +191,13 @@ export function EpisodeVideo({ stories = [], episode_date = "" }) {
         storyProgress={storyProgress}
       />
       <div className="pnb-globe-shade" />
-      {phase === "intro" && <Intro dateText={episodeDate} progress={introProgress} />}
+      {phase === "intro" && <Intro dateText={episodeDate} progress={introProgress} editionType={edition_type} />}
       {phase === "story" && currentStory && (
         <Sequence from={storyStart} durationInFrames={durations[storyIndex]}>
           <StorySegment story={currentStory} index={storyIndex} totalStories={stories.length} />
         </Sequence>
       )}
-      {phase === "outro" && <Outro progress={outroProgress} />}
+      {phase === "outro" && <Outro progress={outroProgress} editionType={edition_type} />}
     </AbsoluteFill>
   );
 }
@@ -204,7 +210,7 @@ export const RemotionRoot = () => (
     fps={30}
     width={1080}
     height={1920}
-    defaultProps={{ episode_id: 0, stories: [], episode_date: "" }}
+    defaultProps={{ episode_id: 0, stories: [], episode_date: "", edition_type: "mixed" }}
     calculateMetadata={({ props }) => {
       const storyFrames = (props.stories || []).reduce(
         (sum, story) => sum + Math.max(1, Math.ceil(Number(story.duration_seconds || 0) * 30)),
