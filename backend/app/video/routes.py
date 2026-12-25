@@ -342,9 +342,11 @@ def _run_render(render_id: int, episode_id: int):
             f"--props={props_path}", "--codec=h264", "--crf=18",
             "--pixel-format=yuv420p", "--concurrency=2",
         ]
+        if os.name == "nt":
+            command = subprocess.list2cmdline(command)
         completed = subprocess.run(
             command, cwd=FRONTEND_DIR, capture_output=True, text=True,
-            timeout=3600, check=False,
+            timeout=3600, check=False, shell=(os.name == "nt"),
         )
         if completed.returncode != 0 or not output_path.is_file():
             detail = (completed.stderr or completed.stdout or "Remotion render failed.")[-12000:]
@@ -367,8 +369,7 @@ def _run_render(render_id: int, episode_id: int):
             job.completed_at = datetime.utcnow()
             db.commit()
     finally:
-        for asset_name in asset_names:
-            asset = REMOTION_ASSETS / asset_name
+        for asset in REMOTION_ASSETS.glob(f"episode_{episode_id}_render_{render_id}_story_*.wav"):
             if asset.exists():
                 asset.unlink()
         db.close()
