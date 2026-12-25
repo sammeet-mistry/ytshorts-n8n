@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import Globe from "globe.gl";
+import { cancelRender, continueRender, delayRender } from "remotion";
 
 const COUNTRY_URL = "https://raw.githubusercontent.com/vasturiano/globe.gl/master/example/datasets/ne_110m_admin_0_countries.geojson";
 const STATES_URL = "https://raw.githubusercontent.com/india-in-data/india-states-2019/master/india_states.geojson";
@@ -46,6 +47,9 @@ function centroidFor(feature) {
 
 export default function IndiaGlobe({ story, previousStory, phase, progress = 0, storyProgress = 0 }) {
   const hostRef = useRef(null);
+  const mapHandleRef = useRef(null);
+  const mapSettledRef = useRef(false);
+  if (mapHandleRef.current === null) mapHandleRef.current = delayRender("Loading India map boundaries");
   const globeRef = useRef(null);
   const dataRef = useRef({ states: [], outline: [], loaded: false });
   const previousKeyRef = useRef("");
@@ -120,8 +124,16 @@ export default function IndiaGlobe({ story, previousStory, phase, progress = 0, 
         loaded: true,
       };
       globe.pathsData(dataRef.current.outline);
+      if (!mapSettledRef.current) {
+        mapSettledRef.current = true;
+        continueRender(mapHandleRef.current);
+      }
     }).catch((error) => {
       console.error("Video Studio map assets:", error);
+      if (!mapSettledRef.current) {
+        mapSettledRef.current = true;
+        cancelRender(new Error("Unable to load India map boundaries: " + error.message));
+      }
     });
 
     return () => {
