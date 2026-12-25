@@ -242,3 +242,10 @@ export const approveVoiceover = (audioId) =>
 
 export const getAudioFileUrl = (fileUrl) =>
   fileUrl ? `${API_BASE_URL}${fileUrl}` : "";
+
+// ==================================================
+// SCRIPT-SYNCED VIDEO STUDIO
+// ==================================================
+
+export const getVideoManifest = (episodeId) =>
+  request(`/video/episode/${episodeId}/manifest`);
