@@ -208,7 +208,7 @@ export default function VideoStudio() {
                 <div className={`video-render-status ${renderJob.status}`}>
                   <strong>Render #{renderJob.render_id} · {renderJob.status}</strong>
                   {["queued", "rendering"].includes(renderJob.status) && <p>Rendering locally with Remotion. Keep the backend running until it finishes.</p>}
-                  {renderJob.status === "completed" && <p>MP4 ready · {Math.round(renderJob.duration_seconds || 0)} seconds · {(renderJob.file_size_bytes / (1024 * 1024)).toFixed(1)} MB. <a href={getVideoRenderDownloadUrl(renderJob.render_id)} download>Download MP4</a></p><video className="video-render-preview" controls preload="metadata" src={getVideoRenderDownloadUrl(renderJob.render_id)} />}
+                  {renderJob.status === "completed" && <><p>MP4 ready · {Math.round(renderJob.duration_seconds || 0)} seconds · {(renderJob.file_size_bytes / (1024 * 1024)).toFixed(1)} MB. <a href={getVideoRenderDownloadUrl(renderJob.render_id)} download>Download MP4</a></p><video className="video-render-preview" controls preload="metadata" src={getVideoRenderDownloadUrl(renderJob.render_id)} /></>}
                   {renderJob.status === "failed" && <p>{renderJob.error_message || "Render failed. Check backend logs and retry."}</p>}
                 </div>
               )}
