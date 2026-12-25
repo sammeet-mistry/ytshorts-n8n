@@ -32,7 +32,7 @@ function regionForState(state) {
 function hasConfirmedLocation(story) {
   if (isNationalScope(story)) return true;
   const state = safeText(story?.state).toLowerCase();
-  return Boolean(state && !["unknown", "unconfirmed", "location not specified"].includes(state));
+  return Boolean(state && !["unknown", "unconfirmed", "location not specified"].some((value) => state.includes(value)));
 }
 
 function splitCaption(narration, localFrame, durationFrames) {
