@@ -45,6 +45,18 @@ def extract_voiceover(script_text: str) -> str:
     return text
 
 
+def apply_pronunciation_dictionary(text: str) -> str:
+    """Apply TTS-only phonetic hints without changing the saved narration or its hash."""
+    replacements = (
+        (r"\bAjay\s+Maken\b", "Ajay May-ken"),
+        (r"\bAjay\s+Poddar\b", "Ajay Pod-dar"),
+    )
+    result = text
+    for pattern, pronunciation in replacements:
+        result = re.sub(pattern, pronunciation, result, flags=re.IGNORECASE)
+    return result
+
+
 def serialize_audio(item: StoryAudio) -> dict:
     return {
         "id": item.id,
@@ -155,8 +167,9 @@ def generate_for_script(script_id: int, db: Session, options: VoiceSettings) -> 
         from sarvamai.play import save
 
         client = SarvamAI(api_subscription_key=api_key)
+        tts_text = apply_pronunciation_dictionary(narration)
         response = client.text_to_speech.convert(
-            text=narration,
+            text=tts_text,
             model=MODEL_ID,
             language_code="en-IN",
             speaker=options.speaker,

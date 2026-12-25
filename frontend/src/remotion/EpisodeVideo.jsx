@@ -26,7 +26,13 @@ function regionForState(state) {
   if (["punjab", "haryana", "rajasthan", "himachal", "uttarakhand", "delhi", "jammu", "ladakh", "uttar pradesh"].some((name) => value.includes(name))) return "NORTHERN INDIA";
   if (["west bengal", "bihar", "jharkhand", "odisha", "sikkim", "assam", "arunachal", "manipur", "meghalaya", "mizoram", "nagaland", "tripura"].some((name) => value.includes(name))) return "EASTERN INDIA";
   if (["kerala", "tamil nadu", "karnataka", "telangana", "andhra", "puducherry"].some((name) => value.includes(name))) return "SOUTHERN INDIA";
-  return "CENTRAL INDIA";
+  return "";
+}
+
+function hasConfirmedLocation(story) {
+  if (isNationalScope(story)) return true;
+  const state = safeText(story?.state).toLowerCase();
+  return Boolean(state && !["unknown", "unconfirmed", "location not specified"].some((value) => state.includes(value)));
 }
 
 function splitCaption(narration, localFrame, durationFrames) {
@@ -110,6 +116,9 @@ function StorySegment({ story, index, totalStories }) {
     ? new Date(story.published_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase()
     : "";
   const source = safeText(story.source, "PUBLIC NEWS BRIEF");
+  const eyebrowLocation = isNationalScope(story)
+    ? (story.geo_scope === "multi_state" ? "INDIA · MULTI-STATE" : "INDIA · NATIONAL")
+    : safeText(story.region, regionForState(story.state));
 
   return (
     <AbsoluteFill className="pnb-story-screen">
@@ -125,13 +134,15 @@ function StorySegment({ story, index, totalStories }) {
         ))}
       </div>
       <div className="pnb-top-caption">
-        <div className="pnb-eyebrow">{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "INDIA · MULTI-STATE" : "INDIA · NATIONAL") : safeText(story.region, regionForState(story.state))} · STORY {String(index + 1).padStart(2, "0")} OF {String(totalStories).padStart(2, "0")}</div>
+        <div className="pnb-eyebrow">{eyebrowLocation ? eyebrowLocation + " · " : ""}STORY {String(index + 1).padStart(2, "0")} OF {String(totalStories).padStart(2, "0")}</div>
         <div className="pnb-headline-caption">{caption}</div>
       </div>
-      <div className="pnb-location-tag">
-        <span>🇮🇳</span><strong>{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "MULTIPLE STATES" : "ACROSS INDIA") : safeText(story.state, "LOCATION UNCONFIRMED")}</strong>
-        <small>{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "MULTI-STATE" : "NATIONAL") : safeText(story.city, "STATE-WIDE")}</small>
-      </div>
+      {hasConfirmedLocation(story) && (
+        <div className="pnb-location-tag">
+          <span>🇮🇳</span><strong>{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "MULTIPLE STATES" : "ACROSS INDIA") : safeText(story.state)}</strong>
+          <small>{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "MULTI-STATE" : "NATIONAL") : safeText(story.city)}</small>
+        </div>
+      )}
       <article className="pnb-story-card">
         <div className="pnb-card-head">
           <div className="pnb-source"><i />{source}</div>
@@ -142,10 +153,10 @@ function StorySegment({ story, index, totalStories }) {
           <p>{safeText(story.summary, story.narration)}</p>
           <div className="pnb-scene-panel">
             <span>ON THE MAP · {String(index + 1).padStart(2, "0")}</span>
-            <strong>{safeText(activeBeat?.on_screen_text || activeBeat?.visual, story.state)}</strong>
+            <strong>{safeText(activeBeat?.on_screen_text, story.title).slice(0, 64)}</strong>
           </div>
         </div>
-        <div className="pnb-card-foot"><span>{safeText(story.state, "INDIA")}</span><strong>{String(index + 1).padStart(2, "0")} / {String(totalStories).padStart(2, "0")}</strong></div>
+        <div className="pnb-card-foot"><span>{safeText(story.state, isNationalScope(story) ? "INDIA" : "")}</span><strong>{String(index + 1).padStart(2, "0")} / {String(totalStories).padStart(2, "0")}</strong></div>
       </article>
       <div className="pnb-map-credit">Imagery © Esri, Maxar, Earthstar Geographics</div>
     </AbsoluteFill>

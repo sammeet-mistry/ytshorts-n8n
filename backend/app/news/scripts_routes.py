@@ -157,43 +157,98 @@ def editorial_eligibility(stories):
 
 
 def build_script_prompt(article, position, total_stories, episode_context):
-    geo_scope = str(getattr(article, "geo_scope", "unknown") or "unknown").strip().casefold()
+    geo_scope = str(
+        getattr(article, "geo_scope", "unknown") or "unknown"
+    ).strip().casefold()
+
     scope_instruction = (
-        "This is NATIONAL news. Treat India as the geographic scope; do not assign or infer a state."
+        "This is NATIONAL news. Treat India as the geographic scope; "
+        "do not assign or infer a state."
         if geo_scope == "national" else
-        "This is MULTI-STATE news. Keep the scope regional/national; do not force it into one state."
+        "This is MULTI-STATE news. Keep the scope regional or national; "
+        "do not force it into one state."
         if geo_scope == "multi_state" else
-        "Use the confirmed state only when the event is genuinely state/local scoped."
+        "Use the confirmed state only when the event is genuinely "
+        "state or local scoped."
     )
+
     return f"""
 /no_think
-Create ONE factual news segment for Publicnewsbrief.com.
-This is story {position} of {total_stories} in an episode containing up to five stories.
-There is NO fixed episode duration and NO fixed duration per story. The final video runtime is determined by the approved voiceovers.
+Create ONE factual, broadcast-quality news segment for Publicnewsbrief.com.
+This is story {position} of {total_stories} in a five-story episode.
 
 OTHER STORIES IN THIS EPISODE (do not repeat their facts):
 {episode_context}
 
-STRICT REQUIREMENTS:
-- Return only compact JSON matching the supplied schema; do not add explanations or markdown.
+EPISODE CAMERA LANGUAGE — IMPORTANT:
+The Remotion renderer, not the AI, controls the globe camera. Do not invent
+camera coordinates, zoom percentages, keyframes, or animation commands.
+The renderer is responsible for the continuous transition between stories:
+pull back from the previous location to a wide India view, then travel
+smoothly towards this story's confirmed location.
+
+Write visuals that support that camera behaviour:
+- Beat 1 establishes this story and its confirmed geographic context.
+- Beat 2 develops the event with relevant supporting visuals.
+- Beat 3 gives the story a natural visual conclusion.
+- Do not request a separate zoom, pan, fly-through, or map transition.
+- Do not tell the renderer to zoom to an unconfirmed city or state.
+- Do not use publisher location as event location.
+- For national or multi-state stories, use India-wide or appropriately
+  regional visuals rather than forcing a state-level destination.
+- Do not add a fake pin, border, route, landmark, or precise location.
+- Keep the visual style consistent across all five stories.
+- The transition to the next story is handled by the renderer, not this prompt.
+
+STRICT SCRIPT REQUIREMENTS:
+- Return only compact JSON matching the supplied schema; no markdown.
 - Headline: concise, factual, maximum 10 words.
-- Write a natural voiceover of approximately 35-85 spoken words, choosing the length that the available facts genuinely need. A simple update may be shorter; a complex or nationally significant story may need more context. Do not pad, repeat the headline, or invent facts.
-- Use a natural newsreader pace. Do not write to a fixed number of seconds. The actual approved WAV duration will determine the story's screen time.
-- Use only the article information below. Do not browse or invent facts.
-- Do not treat publisher location as event location.
-- {scope_instruction}
-- Never substitute India, a neighbouring state, or the publisher's city for a confirmed event location.
-- Keep city/district unknown if not explicitly supported.
+- Voiceover: approximately 35-85 spoken words, as the facts require.
+- Use natural professional Indian English newsreader language.
+- Do not pad, repeat the headline, or invent facts.
+- Use only the article information below. Do not browse.
 - Attribute allegations and claims to the source.
-- No invented dates, quotes, figures, causes, outcomes or coordinates.
-- Return exactly 3 visual beats. Each beat must have an explicit MM:SS-MM:SS time RANGE relative to the START OF THIS STORY (not the whole episode).
-- The first range must start at 00:00. Ranges must be contiguous, chronological and non-overlapping. Use variable beat lengths that suit the narration; do not force 8-second beats or a 24-second story.
-- The final range should cover the estimated narration duration at a clear newsreader pace (roughly 2.1-2.4 spoken words per second). The backend will scale this visual timeline to the measured approved WAV duration.
-- Timestamp ranges must have explicit start and end times. Never use a single timestamp, gaps, overlaps, or episode-relative timestamps.
-- Keep every field concise. The final formatted script must be no more than 2,000 characters.
-- Use simple readable on-screen text. No fake footage or precise pins.
-- Do not write source URL in the JSON; backend adds the verified URL from the database.
-- If source facts are insufficient for a longer voiceover, keep it concise and explain the limitation in editor_flag.
+- Never invent dates, quotes, figures, causes, outcomes or coordinates.
+- {scope_instruction}
+- Never substitute India, a neighbouring state, or publisher city for
+  a confirmed event location.
+- Keep city/district unknown if not explicitly supported.
+- Voice direction must describe vocal delivery only (for example,
+  "calm, authoritative Indian English newsreader"). Do not put visual
+  or camera instructions in voice_direction.
+
+VISUAL PLAN REQUIREMENTS:
+Return exactly 3 visual beats. Every beat must include:
+- An explicit MM:SS-MM:SS time range relative to the START of this story.
+- A concrete visual description.
+- Short, factual on-screen text.
+
+TIMING:
+- First range starts at 00:00.
+- Ranges are contiguous, chronological and non-overlapping.
+- Use variable beat lengths suited to the narration.
+- Do not force equal-length beats or a fixed story duration.
+- Cover the estimated narration duration at roughly 2.1-2.4 spoken
+  words per second. The backend scales the visual timeline to the
+  measured approved WAV duration.
+- Never use episode-relative timestamps, gaps, overlaps, or single times.
+
+VISUAL QUALITY:
+- Each beat must add new visual information; do not repeat one generic
+  visual three times.
+- Prefer relevant maps, verified locations, documents, charts,
+  contextual illustrations and genuine event-related imagery.
+- Never present an illustration as authentic news footage.
+- Do not display unsupported figures or claims.
+- Keep on-screen text short, readable and factual.
+- Do not add decorative clutter or unrelated stock imagery.
+
+OTHER REQUIREMENTS:
+- Keep every field concise; final formatted script must not exceed
+  2,000 characters.
+- If source facts are insufficient, keep narration concise and explain
+  the limitation in editor_flag.
+- Do not include source URL in JSON; backend adds the verified URL.
 
 ARTICLE FACTS:
 Title: {article.title}
@@ -212,7 +267,6 @@ Verification status: {article.verification_status or "Unknown"}
 Verification notes: {article.verification_notes or "None"}
 Corroborating sources: {article.corroborating_sources or "None"}
 """.strip()
-
 
 def parse_and_validate_script(raw, article, position):
     if not raw or not raw.strip():

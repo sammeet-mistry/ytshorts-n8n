@@ -39,10 +39,26 @@ function centroidFor(feature) {
     coordinates.forEach(visit);
   };
   visit(feature?.geometry?.coordinates || []);
-  if (!points.length) return { lat: 22.5, lng: 79 };
+  if (!points.length) return { lat: 20, lng: 78 };
   const lng = points.reduce((sum, point) => sum + point[0], 0) / points.length;
   const lat = points.reduce((sum, point) => sum + point[1], 0) / points.length;
   return { lat, lng };
+}
+
+function findState(features, value) {
+  const name = normalize(value);
+  if (!name) return null;
+  const aliases = {
+    delhi: ["delhi", "nct of delhi", "national capital territory of delhi"],
+    "jammu and kashmir": ["jammu and kashmir", "jammu & kashmir", "jammu kashmir"],
+  };
+  const candidates = aliases[name] || [name];
+  return features.find((feature) => candidates.includes(stateName(feature))) || null;
+}
+
+function smooth(value) {
+  const t = Math.max(0, Math.min(1, value));
+  return t * t * (3 - 2 * t);
 }
 
 export default function IndiaGlobe({ story, previousStory, phase, progress = 0, storyProgress = 0 }) {
@@ -194,51 +210,75 @@ export default function IndiaGlobe({ story, previousStory, phase, progress = 0, 
         globe.ringsData([]);
         previousKeyRef.current = key;
       }
-      const t = Math.max(0, Math.min(1, storyProgress / 0.32));
-      const eased = t * t * (3 - 2 * t);
-      globe.pointOfView({
-        lat: 18,
-        lng: 78,
-        altitude: 2.9 + (1.35 - 2.9) * eased,
-      }, 0);
+      const priorFeature = findState(dataRef.current.states, previousStory?.state);
+      const priorIsNational = !previousStory || ["national", "multi_state"].includes(String(previousStory.geo_scope || "").toLowerCase());
+      const priorCenter = priorFeature && !priorIsNational ? centroidFor(priorFeature) : { lat: 18, lng: 78 };
+      const t = Math.max(0, Math.min(1, storyProgress / 0.48));
+      let camera;
+      if (t < 0.46) {
+        const easedOut = smooth(t / 0.46);
+        const startAltitude = priorFeature && !priorIsNational ? 0.46 : 2.9;
+        camera = {
+          lat: priorCenter.lat + (18 - priorCenter.lat) * easedOut,
+          lng: priorCenter.lng + (78 - priorCenter.lng) * easedOut,
+          altitude: startAltitude + (2.9 - startAltitude) * easedOut,
+        };
+      } else {
+        const easedIn = smooth((t - 0.46) / 0.54);
+        camera = { lat: 18, lng: 78, altitude: 2.9 + (1.55 - 2.9) * easedIn };
+      }
+      globe.pointOfView(camera, 0);
       return;
     }
-    const selected = dataRef.current.states.filter(
-      (feature) => stateName(feature) === normalize(story.state),
-    );
-    const center = selected.length ? centroidFor(selected[0]) : { lat: 22.5, lng: 79 };
-    const priorFeature = previousStory?.state && previousStory?.geo_scope !== "national"
-      ? dataRef.current.states.find((feature) => stateName(feature) === normalize(previousStory.state))
-      : null;
-    const priorCenter = priorFeature ? centroidFor(priorFeature) : { lat: 20, lng: 78 };
+    const selectedFeature = findState(dataRef.current.states, story.state);
+    const selected = selectedFeature ? [selectedFeature] : [];
+    const center = story.map_center
+      ? { lat: Number(story.map_center.lat), lng: Number(story.map_center.lng) }
+      : selected.length ? centroidFor(selected[0]) : { lat: 18, lng: 78 };
+    const priorFeature = findState(dataRef.current.states, previousStory?.state);
+    const priorIsNational = !previousStory || ["national", "multi_state"].includes(String(previousStory.geo_scope || "").toLowerCase());
+    const priorCenter = priorFeature && !priorIsNational ? centroidFor(priorFeature) : { lat: 18, lng: 78 };
 
     if (previousKeyRef.current !== key) {
-      globe.pathsData([]);
+      globe.pathsData(selected.length ? [] : dataRef.current.outline);
       globe.polygonsData(selected);
-      globe.arcsData(priorFeature ? [{
+      globe.arcsData(selected.length && priorFeature && !priorIsNational ? [{
         startLat: priorCenter.lat,
         startLng: priorCenter.lng,
         endLat: center.lat,
         endLng: center.lng,
       }] : []);
-      globe.pointsData([{
+      globe.pointsData(selected.length ? [{
         lat: center.lat, lng: center.lng, alt: 0.05,
         radius: 0.18, color: "#e3120b",
-      }]);
-      globe.ringsData([{
+      }] : []);
+      globe.ringsData(selected.length ? [{
         lat: center.lat, lng: center.lng, maxR: 1, speed: 0.8, period: 1450,
-      }]);
+      }] : []);
       previousKeyRef.current = key;
     }
 
-    const t = Math.max(0, Math.min(1, storyProgress / 0.36));
-    const eased = t * t * (3 - 2 * t);
-    const startAltitude = previousStory ? 0.72 : 2.9;
-    globe.pointOfView({
-      lat: priorCenter.lat + (center.lat - priorCenter.lat) * eased,
-      lng: priorCenter.lng + (center.lng - priorCenter.lng) * eased,
-      altitude: startAltitude + (0.42 - startAltitude) * eased,
-    }, 0);
+    // Pull back to the full-India view, then travel in to the next state.
+    const t = Math.max(0, Math.min(1, storyProgress / 0.48));
+    const india = { lat: 18, lng: 78, altitude: 2.9 };
+    const startAltitude = priorFeature && !priorIsNational ? 0.46 : india.altitude;
+    let camera;
+    if (t < 0.46) {
+      const easedOut = smooth(t / 0.46);
+      camera = {
+        lat: priorCenter.lat + (india.lat - priorCenter.lat) * easedOut,
+        lng: priorCenter.lng + (india.lng - priorCenter.lng) * easedOut,
+        altitude: startAltitude + (india.altitude - startAltitude) * easedOut,
+      };
+    } else {
+      const easedIn = smooth((t - 0.46) / 0.54);
+      camera = {
+        lat: india.lat + (center.lat - india.lat) * easedIn,
+        lng: india.lng + (center.lng - india.lng) * easedIn,
+        altitude: india.altitude + ((selected.length ? 0.46 : 1.55) - india.altitude) * easedIn,
+      };
+    }
+    globe.pointOfView(camera, 0);
   }, [story, previousStory, phase, progress, storyProgress]);
 
   return <div className="pnb-globe" ref={hostRef} />;

@@ -1,0 +1,137 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261225154409
+Username: DESKTOP-UOTV9EQ\Summeet
+RunAs User: DESKTOP-UOTV9EQ\Summeet
+Configuration Name: 
+Machine: DESKTOP-UOTV9EQ (Microsoft Windows NT 10.0.26300.0)
+Host Application: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -noexit -command try { . "c:\Users\Summeet\AppData\Local\Programs\Microsoft VS Code\5333c1dd67\resources\app\out\vs\workbench\contrib\terminal\common\scripts\shellIntegration.ps1" } catch {}
+Process ID: 161168
+PSVersion: 5.1.26100.10248
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
+BuildVersion: 10.0.26100.10248
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+
+==================================================
+ PROJECT INFORMATION
+==================================================
+Project root: C:\Users\Summeet\Desktop\ytshorts-n8n
+Date: 12/25/2026 15:44:09
+Computer: DESKTOP-UOTV9EQ
+
+==================================================
+ GIT INFORMATION
+==================================================
+
+--- git ---
+
+
+
+
+==================================================
+ NODE AND NPM
+==================================================
+
+--- node ---
+
+
+--- npm ---
+
+
+--- npx ---
+
+PS>TerminatingError(): "The pipeline has been stopped."
+>> TerminatingError(): "The pipeline has been stopped."
+>> TerminatingError(): "The pipeline has been stopped."
+>> TerminatingError(): "The pipeline has been stopped."
+>> TerminatingError(): "The pipeline has been stopped."
+(.venv) ]633;D;1]633;A]633;P;Cwd=C:\x5cUsers\x5cSummeet\x5cDesktop\x5cytshorts-n8n;7526df47-ddde-4386-8eb6-69ff1b54523bPS C:\Users\Summeet\Desktop\ytshorts-n8n> ]633;B
+(.venv) ]633;D]633;A]633;P;Cwd=C:\x5cUsers\x5cSummeet\x5cDesktop\x5cytshorts-n8n;7526df47-ddde-4386-8eb6-69ff1b54523bPS C:\Users\Summeet\Desktop\ytshorts-n8n> ]633;B
+(.venv) ]633;D]633;A]633;P;Cwd=C:\x5cUsers\x5cSummeet\x5cDesktop\x5cytshorts-n8n;7526df47-ddde-4386-8eb6-69ff1b54523bPS C:\Users\Summeet\Desktop\ytshorts-n8n> ]633;B
+(.venv) ]633;D]633;A]633;P;Cwd=C:\x5cUsers\x5cSummeet\x5cDesktop\x5cytshorts-n8n;7526df47-ddde-4386-8eb6-69ff1b54523bPS C:\Users\Summeet\Desktop\ytshorts-n8n> ]633;B
+(.venv) ]633;D]633;A]633;P;Cwd=C:\x5cUsers\x5cSummeet\x5cDesktop\x5cytshorts-n8n;7526df47-ddde-4386-8eb6-69ff1b54523bPS C:\Users\Summeet\Desktop\ytshorts-n8n> ]633;B
+PS>
+Write-Host "`n========== NODE / FRONTEND =========="
+node --version
+npm --version
+npm list --depth=0 --prefix ./frontend
+
+Write-Host "`n========== PYTHON / BACKEND =========="
+python --version
+python -m pip list
+
+Write-Host "`n========== POSTGRESQL =========="
+psql --version
+
+Write-Host "`n========== OLLAMA =========="
+ollama --version
+ollama list
+
+Write-Host "`n========== FFMPEG =========="
+ffmpeg -version
+
+Write-Host "`n========== GIT =========="
+git --version
+
+
+========== NODE / FRONTEND ==========
+
+
+
+
+========== PYTHON / BACKEND ==========
+
+
+
+========== POSTGRESQL ==========
+psql : The term 'psql' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the 
+spelling of the name, or if a path was included, verify that the path is correct and try again.
+At line:12 char:1
++ psql --version
++ ~~~~
+    + CategoryInfo          : ObjectNotFound: (psql:String) [], CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
+psql : The term 'psql' is not recognized as the name of a
+cmdlet, function, script file, or operable program. Check the
+spelling of the name, or if a path was included, verify that
+the path is correct and try again.
+At line:12 char:1
++ psql --version
++ ~~~~
+    + CategoryInfo          : ObjectNotFound: (psql:String) [],
+    CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
+
+
+========== OLLAMA ==========
+
+
+
+========== FFMPEG ==========
+ffmpeg : The term 'ffmpeg' is not recognized as the name of a cmdlet, function, script file, or operable program. Check 
+the spelling of the name, or if a path was included, verify that the path is correct and try again.
+At line:19 char:1
++ ffmpeg -version
++ ~~~~~~
+    + CategoryInfo          : ObjectNotFound: (ffmpeg:String) [], CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
+ffmpeg : The term 'ffmpeg' is not recognized as the name of a
+cmdlet, function, script file, or operable program. Check the
+spelling of the name, or if a path was included, verify that
+the path is correct and try again.
+At line:19 char:1
++ ffmpeg -version
++ ~~~~~~
+    + CategoryInfo          : ObjectNotFound: (ffmpeg:String) [
+   ], CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
+
+
+========== GIT ==========
+
+(.venv) ]633;D;0]633;A]633;P;Cwd=C:\x5cUsers\x5cSummeet\x5cDesktop\x5cytshorts-n8n;7526df47-ddde-4386-8eb6-69ff1b54523bPS C:\Users\Summeet\Desktop\ytshorts-n8n> ]633;B
