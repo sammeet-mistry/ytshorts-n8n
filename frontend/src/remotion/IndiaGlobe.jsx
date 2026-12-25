@@ -44,7 +44,7 @@ function centroidFor(feature) {
   return { lat, lng };
 }
 
-export default function IndiaGlobe({ story, previousStory, phase, progress = 0 }) {
+export default function IndiaGlobe({ story, previousStory, phase, progress = 0, storyProgress = 0 }) {
   const hostRef = useRef(null);
   const globeRef = useRef(null);
   const dataRef = useRef({ states: [], outline: [], loaded: false });
@@ -136,14 +136,14 @@ export default function IndiaGlobe({ story, previousStory, phase, progress = 0 }
     if (!globe || !dataRef.current.loaded) return;
 
     if (phase === "intro") {
-      globe.polygonsData([]);
-      globe.arcsData([]);
-      globe.pointsData([]);
-      globe.ringsData([]);
-      globe.pathsData(dataRef.current.outline);
-      const lng = -250 + 322 * progress;
-      const lat = 14 + 6 * progress;
-      globe.pointOfView({ lat, lng, altitude: 2.9 }, 0);
+      if (previousKeyRef.current !== "intro") {
+        globe.polygonsData([]);
+        globe.arcsData([]);
+        globe.pointsData([]);
+        globe.ringsData([]);
+        globe.pathsData(dataRef.current.outline);
+      }
+      globe.pointOfView({ lat: 14 + 6 * progress, lng: -250 + 322 * progress, altitude: 2.9 }, 0);
       previousKeyRef.current = "intro";
       return;
     }
@@ -156,46 +156,60 @@ export default function IndiaGlobe({ story, previousStory, phase, progress = 0 }
         globe.ringsData([]);
         globe.pathsData([]);
       }
-      globe.pointOfView({ lat: 18, lng: 72 + 20 * progress, altitude: 2.9 }, 0);
+      const lastFeature = dataRef.current.states.find(
+        (feature) => stateName(feature) === normalize(previousStory?.state),
+      );
+      const lastCenter = lastFeature ? centroidFor(lastFeature) : { lat: 20, lng: 78 };
+      const t = Math.max(0, Math.min(1, progress));
+      const eased = t * t * (3 - 2 * t);
+      globe.pointOfView({
+        lat: lastCenter.lat + (18 - lastCenter.lat) * eased,
+        lng: lastCenter.lng + (92 - lastCenter.lng) * eased,
+        altitude: 0.42 + (2.9 - 0.42) * eased,
+      }, 0);
       previousKeyRef.current = "outro";
       return;
     }
 
     if (!story) return;
     const key = String(story.position);
+    const selected = dataRef.current.states.filter(
+      (feature) => stateName(feature) === normalize(story.state),
+    );
+    const center = selected.length ? centroidFor(selected[0]) : { lat: 22.5, lng: 79 };
+    const priorFeature = previousStory?.state
+      ? dataRef.current.states.find((feature) => stateName(feature) === normalize(previousStory.state))
+      : null;
+    const priorCenter = priorFeature ? centroidFor(priorFeature) : { lat: 20, lng: 78 };
+
     if (previousKeyRef.current !== key) {
-      const selected = dataRef.current.states.filter((feature) => stateName(feature) === normalize(story.state));
-      const center = selected.length ? centroidFor(selected[0]) : { lat: 22.5, lng: 79 };
-      const prior = previousStory?.state
-        ? dataRef.current.states.find((feature) => stateName(feature) === normalize(previousStory.state))
-        : null;
-      const priorCenter = prior ? centroidFor(prior) : null;
       globe.pathsData([]);
       globe.polygonsData(selected);
-      globe.pointOfView({ lat: center.lat, lng: center.lng, altitude: 0.42 }, 1800);
-      globe.arcsData(priorCenter ? [{
+      globe.arcsData(priorFeature ? [{
         startLat: priorCenter.lat,
         startLng: priorCenter.lng,
         endLat: center.lat,
         endLng: center.lng,
       }] : []);
       globe.pointsData([{
-        lat: center.lat,
-        lng: center.lng,
-        alt: 0.05,
-        radius: 0.18,
-        color: "#e3120b",
+        lat: center.lat, lng: center.lng, alt: 0.05,
+        radius: 0.18, color: "#e3120b",
       }]);
       globe.ringsData([{
-        lat: center.lat,
-        lng: center.lng,
-        maxR: 1,
-        speed: 0.8,
-        period: 1450,
+        lat: center.lat, lng: center.lng, maxR: 1, speed: 0.8, period: 1450,
       }]);
       previousKeyRef.current = key;
     }
-  }, [story, previousStory, phase, progress]);
+
+    const t = Math.max(0, Math.min(1, storyProgress / 0.36));
+    const eased = t * t * (3 - 2 * t);
+    const startAltitude = previousStory ? 0.72 : 2.9;
+    globe.pointOfView({
+      lat: priorCenter.lat + (center.lat - priorCenter.lat) * eased,
+      lng: priorCenter.lng + (center.lng - priorCenter.lng) * eased,
+      altitude: startAltitude + (0.42 - startAltitude) * eased,
+    }, 0);
+  }, [story, previousStory, phase, progress, storyProgress]);
 
   return <div className="pnb-globe" ref={hostRef} />;
 }
