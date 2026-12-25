@@ -64,16 +64,17 @@ def _clean_visual_chunk(chunk: str) -> tuple[str, str]:
 
 
 def parse_visual_plan(script_text: str, audio_duration: float, story_position: int) -> list[dict]:
-    """Scale a story-relative visual plan onto the measured approved WAV timeline.
+    """Parse saved visual plans across legacy and current script formatting.
 
-    Older saved scripts used episode-relative 24-second slots. Those remain
-    supported so existing approved script/audio pairs do not need regeneration.
+    The plan is story-relative for new scripts. Legacy episode-relative 24-second
+    slots remain supported. Scene boundaries are scaled to the measured approved
+    WAV duration; narration and audio files are never modified here.
     """
     if not script_text or audio_duration <= 0 or not 1 <= story_position <= 5:
         return []
 
     section = re.search(
-        r"VISUAL PLAN\s*:\s*(.*?)(?=\n\s*(?:SOURCE|EDITOR FLAG)\s*:|$)",
+        r"VISUAL\s+PLAN\s*:?\s*(.*?)(?=\n\s*(?:SOURCE|EDITOR\s+FLAG)\s*:|$)",
         script_text,
         re.IGNORECASE | re.DOTALL,
     )
@@ -81,8 +82,9 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
         return []
 
     plan_text = section.group(1).strip()
+    # Accept plain lines, Markdown bullets, numbered items, and en/em-dash ranges.
     timestamp_re = re.compile(
-        r"(?m)^\s*(?:[-*•]\s*)?"
+        r"(?m)^\s*(?:(?:[-*•]\s*)|(?:\d{1,2}[.)]\s*))?"
         r"(?P<start_min>\d{1,2}):(?P<start_sec>[0-5]\d)"
         r"(?:\s*[-–—]\s*(?P<end_min>\d{1,2}):(?P<end_sec>[0-5]\d))?"
         r"\s*(?:[—–:]\s*)?"
@@ -97,10 +99,12 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
         explicit_end = None
         if time_match.group("end_min") is not None:
             explicit_end = int(time_match.group("end_min")) * 60 + int(time_match.group("end_sec"))
+
         chunk_end = matches[index + 1].start() if index + 1 < len(matches) else len(plan_text)
         chunk = plan_text[time_match.end():chunk_end].strip()
         chunk = re.sub(r"^[\s•*–—-]+", "", chunk)
         chunk = re.sub(r"^(?:visual|scene)\s*:\s*", "", chunk, flags=re.IGNORECASE)
+
         label = re.search(
             r"(?:\|\s*)?(?:on[- ]screen(?:\s+text)?|screen\s+text|text)\s*:\s*",
             chunk,
@@ -111,15 +115,29 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
             on_screen = chunk[label.end():].strip()
         else:
             visual, on_screen = chunk.strip(), ""
-        visual = re.sub(r"^[\s•*]+|[\s•*]+$", "", visual)
-        on_screen = re.sub(r"^[\s•*]+|[\s•*]+$", "", on_screen)
+
+        visual = re.sub(r"^[\s•*'""“”]+|[\s•*'""“”]+$", "", visual).strip()
+        on_screen = re.sub(r"^[\s•*'""“”]+|[\s•*'""“”]+$", "", on_screen).strip()
+
+        # Some saved versions repeated the combined visual/on-screen string in both
+        # fields. Split it again here so the UI never displays duplicate copy.
+        embedded = re.search(
+            r"\s*\|\s*(?:on[- ]screen(?:\s+text)?|screen\s+text|text)\s*:\s*(.+)$",
+            visual,
+            re.IGNORECASE,
+        )
+        if embedded:
+            visual = visual[:embedded.start()].strip(" \t|—–-")
+            if not on_screen:
+                on_screen = embedded.group(1).strip()
         if not visual and not on_screen:
             return []
+
         parsed.append({
             "script_start_seconds": start,
             "script_end_seconds": explicit_end,
             "visual": visual or on_screen,
-            "on_screen_text": on_screen,
+            "on_screen_text": on_screen or visual,
         })
 
     legacy_start = (story_position - 1) * 24
@@ -139,9 +157,14 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
     if legacy_format:
         plan_start = legacy_start
         plan_end = legacy_start + 24
-    elif first_start == 0 and last_explicit_end is not None:
+    elif first_start == 0:
         plan_start = 0
-        plan_end = last_explicit_end
+        # Explicit ranges define the story plan end. For timestamp-only plans,
+        # use the measured audio duration as the final boundary.
+        plan_end = last_explicit_end if last_explicit_end is not None else max(
+            parsed[-1]["script_start_seconds"] + 1,
+            round(audio_duration),
+        )
     else:
         return []
 
@@ -154,11 +177,19 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
         start = beat["script_start_seconds"]
         end = beat["script_end_seconds"]
         if end is None:
-            end = parsed[index + 1]["script_start_seconds"] if index + 1 < len(parsed) else plan_end
+            end = (
+                parsed[index + 1]["script_start_seconds"]
+                if index + 1 < len(parsed)
+                else plan_end
+            )
         if start != previous_end or end <= start or start < plan_start or end > plan_end:
             return []
-        beat["start_seconds"] = round((start - plan_start) / (plan_end - plan_start) * audio_duration, 3)
-        beat["end_seconds"] = round((end - plan_start) / (plan_end - plan_start) * audio_duration, 3)
+        beat["start_seconds"] = round(
+            (start - plan_start) / (plan_end - plan_start) * audio_duration, 3
+        )
+        beat["end_seconds"] = round(
+            (end - plan_start) / (plan_end - plan_start) * audio_duration, 3
+        )
         previous_end = end
         beats.append(beat)
 
@@ -166,7 +197,6 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
         return []
     beats[-1]["end_seconds"] = round(audio_duration, 3)
     return beats
-
 
 def serialize_story(story: EpisodeStory, script: StoryScript | None, audio: StoryAudio | None) -> dict:
     article = story.article
