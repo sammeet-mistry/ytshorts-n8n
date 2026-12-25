@@ -19,6 +19,7 @@ import {
 import "./App.css";
 import NewsroomCleanup from "./NewsroomCleanup";
 import ScriptStudio from "./ScriptStudio";
+import VideoStudio from "./VideoStudio";
 import EpisodeManagement from "./EpisodeManagement";
 import LocationReview from "./LocationReview";
 import CollectionStudio from "./CollectionStudio";
@@ -33,6 +34,7 @@ const navigation = [
   { id: "locations", label: "Location intelligence", icon: MapPinned },
   { id: "selection", label: "Story selection", icon: FileCheck2 },
   { id: "episodes", label: "Episode management", icon: Database },
+  { id: "scripts", label: "Script Studio", icon: FileCheck2 },
   { id: "studio", label: "Video studio", icon: Video },
   { id: "voiceover", label: "Voiceover Studio", icon: AudioLines },
 ];
@@ -1033,7 +1035,7 @@ export default function App() {
                           "publicnewsbrief_episode_id",
                           String(currentEpisode.id)
                         );
-                        setActiveTab("studio");
+                        setActiveTab("scripts");
                       }}
                     >
                       <Video size={16} /> Open Script Studio
@@ -1084,7 +1086,8 @@ export default function App() {
           )}
 
           {activeTab === "locations" && <LocationReview />}
-          {activeTab === "studio" && <ScriptStudio />}
+          {activeTab === "scripts" && <ScriptStudio />}
+          {activeTab === "studio" && <VideoStudio />}
           {activeTab === "voiceover" && <VoiceoverStudio />}
 
           {activeTab === "episodes" && <EpisodeManagement onOpenStudio={(id) => {
