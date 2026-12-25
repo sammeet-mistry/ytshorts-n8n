@@ -126,7 +126,7 @@ function StorySegment({ story, index, totalStories }) {
       </div>
       <div className="pnb-top-caption">
         <div className="pnb-eyebrow">{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "INDIA · MULTI-STATE" : "INDIA · NATIONAL") : safeText(story.region, regionForState(story.state))} · STORY {String(index + 1).padStart(2, "0")} OF {String(totalStories).padStart(2, "0")}</div>
-        <div className="pnb-headline-caption">{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "MULTI-STATE UPDATE" : "NATIONAL UPDATE") : safeText(story.state, "INDIA").toUpperCase()}</div>
+        <div className="pnb-headline-caption">{caption}</div>
       </div>
       <div className="pnb-location-tag">
         <span>🇮🇳</span><strong>{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "MULTIPLE STATES" : "ACROSS INDIA") : safeText(story.state, "LOCATION UNCONFIRMED")}</strong>
@@ -147,7 +147,6 @@ function StorySegment({ story, index, totalStories }) {
         </div>
         <div className="pnb-card-foot"><span>{safeText(story.state, "INDIA")}</span><strong>{String(index + 1).padStart(2, "0")} / {String(totalStories).padStart(2, "0")}</strong></div>
       </article>
-      <div className="pnb-caption-wrap"><div className="pnb-caption">{caption}</div></div>
       <div className="pnb-map-credit">Imagery © Esri, Maxar, Earthstar Geographics</div>
     </AbsoluteFill>
   );
