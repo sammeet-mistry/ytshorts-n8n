@@ -185,7 +185,7 @@ export default function IndiaGlobe({ story, previousStory, phase, progress = 0, 
 
     if (!story) return;
     const key = String(story.position);
-    if (story.geo_scope === "national") {
+    if (["national", "multi_state"].includes(String(story.geo_scope || "").toLowerCase())) {
       if (previousKeyRef.current !== key) {
         globe.polygonsData([]);
         globe.pathsData(dataRef.current.outline);
