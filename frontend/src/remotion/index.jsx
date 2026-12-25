@@ -1,6 +1,5 @@
 import React from "react";
 import { registerRoot } from "remotion";
-import { EpisodeVideo } from "./EpisodeVideo";
+import { Root } from "./Root";
 
-const Root = () => <EpisodeVideo />;
 registerRoot(Root);
