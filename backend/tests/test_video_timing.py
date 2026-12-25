@@ -42,11 +42,11 @@ SOURCE: Example | https://example.com
 """
         self.assertEqual(parse_visual_plan(script, 24.0, 2), [])
 
-    def test_wrong_story_slot_is_rejected(self):
+    def test_story_relative_plan_must_start_at_zero(self):
         script = """VISUAL PLAN:
-00:00-00:08 — First | On-screen: One
-00:08-00:16 — Second | On-screen: Two
-00:16-00:24 — Third | On-screen: Three
+00:01-00:09 — First | On-screen: One
+00:09-00:17 — Second | On-screen: Two
+00:17-00:25 — Third | On-screen: Three
 SOURCE: Example | https://example.com
 """
         self.assertEqual(parse_visual_plan(script, 24.0, 2), [])
