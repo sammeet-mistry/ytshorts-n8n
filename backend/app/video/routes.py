@@ -33,7 +33,7 @@ TIME_RANGE_RE = re.compile(
 
 def extract_voiceover(script_text: str) -> str:
     match = re.search(
-        r"VOICEOVER:\s*(.*?)(?=\nVOICE DIRECTION:|\nVISUAL PLAN:|\nSOURCE:|$)",
+        r"VISUAL\s+PLAN(?:\s*\([^\n)]*\))?\s*:?[ \t]*(.*?)(?=\n\s*(?:SOURCE(?:S)?|EDITOR\s+FLAG|EDITORIAL\s+NOTES?)\s*:|$)",
         script_text or "",
         re.IGNORECASE | re.DOTALL,
     )
