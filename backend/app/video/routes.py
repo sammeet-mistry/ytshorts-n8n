@@ -33,7 +33,7 @@ TIME_RANGE_RE = re.compile(
 
 def extract_voiceover(script_text: str) -> str:
     match = re.search(
-        r"VISUAL\s+PLAN(?:\s*\([^\n)]*\))?\s*:?[ \t]*(.*?)(?=\n\s*(?:SOURCE(?:S)?|EDITOR\s+FLAG|EDITORIAL\s+NOTES?)\s*:|$)",
+        r"VOICEOVER:\s*(.*?)(?=\nVOICE DIRECTION:|\nVISUAL PLAN:|\nSOURCE:|$)",
         script_text or "",
         re.IGNORECASE | re.DOTALL,
     )
@@ -74,7 +74,7 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
         return []
 
     section = re.search(
-        r"VISUAL\\s+PLAN(?:\\s*\\([^\\n)]*\\))?\\s*:?[ \\t]*(.*?)(?=\\n\\s*(?:SOURCE(?:S)?|EDITOR\\s+FLAG|EDITORIAL\\s+NOTES?)\\s*:|$)",
+        r"VISUAL\s+PLAN(?:\s*\([^\n)]*\))?\s*:?[ \t]*(.*?)(?=\n\s*(?:SOURCE(?:S)?|EDITOR\s+FLAG|EDITORIAL\s+NOTES?)\s*:|$)",
         script_text,
         re.IGNORECASE | re.DOTALL,
     )
