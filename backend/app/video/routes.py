@@ -361,7 +361,7 @@ def _resolve_story_location(article, narration: str) -> dict:
         elif any(name in value for name in ("kerala", "tamil nadu", "karnataka", "telangana", "andhra", "puducherry")):
             region = "SOUTHERN INDIA"
 
-    confirmed = bool(state and state.lower() not in {"unconfirmed", "unknown", "location not specified"})
+    confirmed = bool(state and not any(token in state.lower() for token in ("unconfirmed", "unknown", "not specified")))
     return {"geo_scope": scope, "state": state if confirmed else "", "city": city if confirmed else "", "region": region if confirmed else "", "map_center": map_center}
 
 
