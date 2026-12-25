@@ -482,7 +482,7 @@ def _run_render(render_id: int, episode_id: int):
             raise RuntimeError(detail)
 
         job = db.query(VideoRender).filter(VideoRender.id == render_id).first()
-        job.output_path = str(output_path.relative_to(BACKEND_DIR)).replace("\", "/")
+        job.output_path = str(output_path.relative_to(BACKEND_DIR)).replace(("\\\\", "/"))
         job.file_size_bytes = output_path.stat().st_size
         job.duration_seconds = payload["total_duration_seconds"]
         job.status = "completed"
