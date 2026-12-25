@@ -210,19 +210,32 @@ export default function IndiaGlobe({ story, previousStory, phase, progress = 0, 
         globe.ringsData([]);
         previousKeyRef.current = key;
       }
-      const t = Math.max(0, Math.min(1, storyProgress / 0.32));
-      const eased = t * t * (3 - 2 * t);
-      globe.pointOfView({
-        lat: 18,
-        lng: 78,
-        altitude: 2.9 + (1.35 - 2.9) * eased,
-      }, 0);
+      const priorFeature = findState(dataRef.current.states, previousStory?.state);
+      const priorIsNational = !previousStory || ["national", "multi_state"].includes(String(previousStory.geo_scope || "").toLowerCase());
+      const priorCenter = priorFeature && !priorIsNational ? centroidFor(priorFeature) : { lat: 18, lng: 78 };
+      const t = Math.max(0, Math.min(1, storyProgress / 0.48));
+      let camera;
+      if (t < 0.46) {
+        const easedOut = smooth(t / 0.46);
+        const startAltitude = priorFeature && !priorIsNational ? 0.46 : 2.9;
+        camera = {
+          lat: priorCenter.lat + (18 - priorCenter.lat) * easedOut,
+          lng: priorCenter.lng + (78 - priorCenter.lng) * easedOut,
+          altitude: startAltitude + (2.9 - startAltitude) * easedOut,
+        };
+      } else {
+        const easedIn = smooth((t - 0.46) / 0.54);
+        camera = { lat: 18, lng: 78, altitude: 2.9 + (1.55 - 2.9) * easedIn };
+      }
+      globe.pointOfView(camera, 0);
       return;
     }
     const selected = dataRef.current.states.filter(
       (feature) => stateName(feature) === normalize(story.state),
     );
-    const center = selected.length ? centroidFor(selected[0]) : { lat: 22.5, lng: 79 };
+    const center = story.map_center
+      ? { lat: Number(story.map_center.lat), lng: Number(story.map_center.lng) }
+      : selected.length ? centroidFor(selected[0]) : { lat: 18, lng: 78 };
     const priorFeature = findState(dataRef.current.states, previousStory?.state);
     const priorIsNational = !previousStory || ["national", "multi_state"].includes(String(previousStory.geo_scope || "").toLowerCase());
     const priorCenter = priorFeature && !priorIsNational ? centroidFor(priorFeature) : { lat: 18, lng: 78 };
