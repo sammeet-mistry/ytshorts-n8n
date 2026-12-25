@@ -143,14 +143,13 @@ function StorySegment({ story, index, totalStories }) {
   );
 }
 
-export function EpisodeVideo({ episode_id, stories = [], episode_date = "" }) {
+export function EpisodeVideo({ stories = [], episode_date = "" }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const introFrames = Math.round(INTRO_SECONDS * fps);
   const outroFrames = Math.round(OUTRO_SECONDS * fps);
   const durations = stories.map((story) => Math.max(1, Math.ceil(Number(story.duration_seconds || 0) * fps)));
   const totalStoryFrames = durations.reduce((sum, duration) => sum + duration, 0);
-  const totalFrames = introFrames + totalStoryFrames + outroFrames;
 
   let storyIndex = -1;
   let storyStart = introFrames;
