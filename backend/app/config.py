@@ -1,4 +1,9 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+BACKEND_DIR = Path(__file__).resolve().parent
 
 
 class Settings(BaseSettings):
@@ -15,9 +20,12 @@ class Settings(BaseSettings):
     VIDEO_HEIGHT: int = 1920
     VIDEO_FPS: int = 30
 
+    # Resolve .env relative to this file, not the shell's working directory.
+    # Real environment variables still take precedence over values in .env.
     model_config = SettingsConfigDict(
-        env_file=".env",
-        extra="ignore"
+        env_file=BACKEND_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
     )
 
 
