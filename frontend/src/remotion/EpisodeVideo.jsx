@@ -116,6 +116,9 @@ function StorySegment({ story, index, totalStories }) {
     ? new Date(story.published_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }).toUpperCase()
     : "";
   const source = safeText(story.source, "PUBLIC NEWS BRIEF");
+  const eyebrowLocation = isNationalScope(story)
+    ? (story.geo_scope === "multi_state" ? "INDIA · MULTI-STATE" : "INDIA · NATIONAL")
+    : safeText(story.region, regionForState(story.state));
 
   return (
     <AbsoluteFill className="pnb-story-screen">
@@ -131,7 +134,7 @@ function StorySegment({ story, index, totalStories }) {
         ))}
       </div>
       <div className="pnb-top-caption">
-        <div className="pnb-eyebrow">{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "INDIA · MULTI-STATE" : "INDIA · NATIONAL") : safeText(story.region, regionForState(story.state))}{isNationalScope(story) || safeText(story.region, regionForState(story.state)) ? " · " : "STORY "}{!isNationalScope(story) && safeText(story.region, regionForState(story.state)) ? "STORY " : ""}{String(index + 1).padStart(2, "0")} OF {String(totalStories).padStart(2, "0")}</div>
+        <div className="pnb-eyebrow">{eyebrowLocation ? eyebrowLocation + " · " : ""}STORY {String(index + 1).padStart(2, "0")} OF {String(totalStories).padStart(2, "0")}</div>
         <div className="pnb-headline-caption">{caption}</div>
       </div>
       {hasConfirmedLocation(story) && (
