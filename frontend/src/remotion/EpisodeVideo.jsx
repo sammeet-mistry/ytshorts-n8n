@@ -20,6 +20,15 @@ function safeText(value, fallback = "") {
   return String(value || fallback).trim();
 }
 
+function regionForState(state) {
+  const value = safeText(state).toLowerCase();
+  if (["maharashtra", "goa", "gujarat"].some((name) => value.includes(name))) return "WESTERN INDIA";
+  if (["punjab", "haryana", "rajasthan", "himachal", "uttarakhand", "delhi", "jammu", "ladakh", "uttar pradesh"].some((name) => value.includes(name))) return "NORTHERN INDIA";
+  if (["west bengal", "bihar", "jharkhand", "odisha", "sikkim", "assam", "arunachal", "manipur", "meghalaya", "mizoram", "nagaland", "tripura"].some((name) => value.includes(name))) return "EASTERN INDIA";
+  if (["kerala", "tamil nadu", "karnataka", "telangana", "andhra", "puducherry"].some((name) => value.includes(name))) return "SOUTHERN INDIA";
+  return "CENTRAL INDIA";
+}
+
 function splitCaption(narration, localFrame, durationFrames) {
   const words = safeText(narration).split(/\s+/).filter(Boolean);
   if (!words.length) return "";
@@ -106,7 +115,7 @@ function StorySegment({ story, index, totalStories }) {
         ))}
       </div>
       <div className="pnb-top-caption">
-        <div className="pnb-eyebrow">{safeText(story.region, "INDIA")} · STATE {String(index + 1).padStart(2, "0")} OF {String(totalStories).padStart(2, "0")}</div>
+        <div className="pnb-eyebrow">{safeText(story.region, regionForState(story.state))} · STATE {String(index + 1).padStart(2, "0")} OF {String(totalStories).padStart(2, "0")}</div>
         <div className="pnb-headline-caption">{safeText(story.state).toUpperCase()}</div>
       </div>
       <div className="pnb-location-tag">
