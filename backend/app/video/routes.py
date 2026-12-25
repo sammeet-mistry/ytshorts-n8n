@@ -15,7 +15,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 def extract_voiceover(script_text: str) -> str:
     match = re.search(
-        r"VOICEOVER:\\s*(.*?)(?=\\nVOICE DIRECTION:|\\nVISUAL PLAN:|\\nSOURCE:|$)",
+        r"VOICEOVER:\s*(.*?)(?=\nVOICE DIRECTION:|\nVISUAL PLAN:|\nSOURCE:|$)",
         script_text or "",
         re.IGNORECASE | re.DOTALL,
     )
@@ -24,7 +24,7 @@ def extract_voiceover(script_text: str) -> str:
 
 def parse_visual_plan(script_text: str, audio_duration: float) -> list[dict]:
     section = re.search(
-        r"VISUAL PLAN:\\s*(.*?)(?=\\nSOURCE:|\\nEDITOR FLAG:|$)",
+        r"VISUAL PLAN:\s*(.*?)(?=\nSOURCE:|\nEDITOR FLAG:|$)",
         script_text or "",
         re.IGNORECASE | re.DOTALL,
     )
@@ -35,7 +35,7 @@ def parse_visual_plan(script_text: str, audio_duration: float) -> list[dict]:
     for line in section.group(1).splitlines():
         line = line.strip()
         match = re.match(
-            r"^(\\d{1,2}):(\\d{2})-(\\d{1,2}):(\\d{2})\\s*[—-]\\s*(.*?)(?:\\s*\\|\\s*On-screen:\\s*(.*))?$",
+            r"^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})\s*[—-]\s*(.*?)(?:\s*\|\s*On-screen:\s*(.*))?$",
             line,
             re.IGNORECASE,
         )
@@ -83,9 +83,9 @@ def serialize_story(story: EpisodeStory, script: StoryScript | None, audio: Stor
     elif not narration:
         problems.append("Script has no VOICEOVER section.")
     if not audio:
-        problems.append("No voiceover has been generated.")
+        problems.append("No approved voiceover is available.")
     elif audio.status != "completed":
-        problems.append(f"Latest voiceover status is {audio.status}.")
+        problems.append(f"Voiceover status is {audio.status}.")
     elif not audio.is_approved:
         problems.append("Voiceover has not been approved.")
     elif not script_matches_audio:
@@ -148,10 +148,9 @@ def get_video_manifest(episode_id: int, db: Session = Depends(get_database)):
         .order_by(StoryAudio.version.desc())
         .all()
     )
-    latest_audio = {}
+
     approved_audio = {}
     for item in audios:
-        latest_audio.setdefault(item.script_id, item)
         if item.is_approved and item.status == "completed":
             approved_audio.setdefault(item.script_id, item)
 
