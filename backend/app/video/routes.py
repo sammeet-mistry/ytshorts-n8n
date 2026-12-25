@@ -64,7 +64,11 @@ def _clean_visual_chunk(chunk: str) -> tuple[str, str]:
 
 
 def parse_visual_plan(script_text: str, audio_duration: float, story_position: int) -> list[dict]:
-    """Map episode-relative visual timestamps onto this story's measured WAV timeline."""
+    """Scale a story-relative visual plan onto the measured approved WAV timeline.
+
+    Older saved scripts used episode-relative 24-second slots. Those remain
+    supported so existing approved script/audio pairs do not need regeneration.
+    """
     if not script_text or audio_duration <= 0 or not 1 <= story_position <= 5:
         return []
 
@@ -84,12 +88,10 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
         r"\s*(?:[—–:]\s*)?"
     )
     matches = list(timestamp_re.finditer(plan_text))
-    if len(matches) not in {2, 3}:
+    if len(matches) != 3:
         return []
 
-    slot_start = (story_position - 1) * 24
-    slot_end = story_position * 24
-    beats = []
+    parsed = []
     for index, time_match in enumerate(matches):
         start = int(time_match.group("start_min")) * 60 + int(time_match.group("start_sec"))
         explicit_end = None
@@ -113,29 +115,58 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
         on_screen = re.sub(r"^[\s•*]+|[\s•*]+$", "", on_screen)
         if not visual and not on_screen:
             return []
-        beats.append({
+        parsed.append({
             "script_start_seconds": start,
             "script_end_seconds": explicit_end,
             "visual": visual or on_screen,
             "on_screen_text": on_screen,
         })
 
-    previous_end = slot_start
-    for index, beat in enumerate(beats):
+    legacy_start = (story_position - 1) * 24
+    first_start = parsed[0]["script_start_seconds"]
+    last_explicit_end = parsed[-1]["script_end_seconds"]
+    legacy_format = first_start == legacy_start and (
+        story_position > 1 or (
+            last_explicit_end == 24
+            and all(
+                beat["script_end_seconds"] is not None
+                and beat["script_end_seconds"] - beat["script_start_seconds"] == 8
+                for beat in parsed
+            )
+        )
+    )
+
+    if legacy_format:
+        plan_start = legacy_start
+        plan_end = legacy_start + 24
+    elif first_start == 0 and last_explicit_end is not None:
+        plan_start = 0
+        plan_end = last_explicit_end
+    else:
+        return []
+
+    if plan_end <= plan_start or plan_end - plan_start > 90:
+        return []
+
+    previous_end = plan_start
+    beats = []
+    for index, beat in enumerate(parsed):
         start = beat["script_start_seconds"]
         end = beat["script_end_seconds"]
         if end is None:
-            end = beats[index + 1]["script_start_seconds"] if index + 1 < len(beats) else slot_end
-        if start != previous_end or end <= start or start < slot_start or end > slot_end:
+            end = parsed[index + 1]["script_start_seconds"] if index + 1 < len(parsed) else plan_end
+        if start != previous_end or end <= start or start < plan_start or end > plan_end:
             return []
-        beat["start_seconds"] = round((start - slot_start) / 24 * audio_duration, 3)
-        beat["end_seconds"] = round((end - slot_start) / 24 * audio_duration, 3)
+        beat["start_seconds"] = round((start - plan_start) / (plan_end - plan_start) * audio_duration, 3)
+        beat["end_seconds"] = round((end - plan_start) / (plan_end - plan_start) * audio_duration, 3)
         previous_end = end
+        beats.append(beat)
 
-    if previous_end != slot_end:
+    if previous_end != plan_end:
         return []
     beats[-1]["end_seconds"] = round(audio_duration, 3)
     return beats
+
 
 def serialize_story(story: EpisodeStory, script: StoryScript | None, audio: StoryAudio | None) -> dict:
     article = story.article
