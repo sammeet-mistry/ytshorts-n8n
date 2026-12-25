@@ -84,10 +84,10 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
     plan_text = section.group(1).strip()
     # Accept plain lines, Markdown bullets, numbered items, and en/em-dash ranges.
     timestamp_re = re.compile(
-        r"(?m)^\s*(?:(?:[-*•]\s*)|(?:\d{1,2}[.)]\s*))?"
-        r"(?P<start_min>\d{1,2}):(?P<start_sec>[0-5]\d)"
+        r"(?m)^\s*\|?\s*(?:(?:[-*•]\s*)|(?:\d{1,2}[.)]\s*))?"
+        r"(?:\*\*)?(?P<start_min>\d{1,2}):(?P<start_sec>[0-5]\d)"
         r"(?:\s*[-–—]\s*(?P<end_min>\d{1,2}):(?P<end_sec>[0-5]\d))?"
-        r"\s*(?:[—–:]\s*)?"
+        r"(?:\*\*)?\s*(?:\|\s*)?(?:[—–:]\s*)?"
     )
     matches = list(timestamp_re.finditer(plan_text))
     if len(matches) != 3:
