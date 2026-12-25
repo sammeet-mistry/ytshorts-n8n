@@ -101,6 +101,31 @@ SOURCE: Example | https://example.com
         self.assertEqual(beats[0]["visual"], "Parliament exterior")
         self.assertEqual(beats[0]["on_screen_text"], "Banking Bill")
 
+    def test_parenthesized_visual_plan_heading_and_markdown_table(self):
+        script = """VISUAL PLAN (3 scenes):
+| **00:00–00:08** | Parliament exterior and bill graphic | On-screen: Banking Reforms Bill |
+| **00:08–00:17** | Members in the Lok Sabha chamber | On-screen: Referred to committee |
+| **00:17–00:26** | Standing committee document | On-screen: Finance Committee |
+SOURCE: Example
+"""
+        beats = parse_visual_plan(script, 35.2, 2)
+        self.assertEqual(len(beats), 3)
+        self.assertEqual(beats[0]["visual"], "Parliament exterior and bill graphic")
+        self.assertEqual(beats[0]["on_screen_text"], "Banking Reforms Bill")
+        self.assertEqual(beats[-1]["end_seconds"], 35.2)
+
+    def test_visual_only_beats_do_not_duplicate_caption(self):
+        script = """VISUAL PLAN:
+00:00–00:08 — Parliament exterior
+00:08–00:17 — Lok Sabha chamber
+00:17–00:26 — Committee papers
+SOURCE: Example
+"""
+        beats = parse_visual_plan(script, 35.2, 2)
+        self.assertEqual(len(beats), 3)
+        self.assertEqual(beats[0]["visual"], "Parliament exterior")
+        self.assertEqual(beats[0]["on_screen_text"], "")
+
     def test_story_relative_timestamp_only_plan_uses_audio_end(self):
         script = """VISUAL PLAN:
 00:00 — Parliament exterior
