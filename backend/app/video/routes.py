@@ -318,6 +318,46 @@ def get_video_manifest(episode_id: int, db: Session = Depends(get_database)):
     }
 
 
+def _resolve_story_location(article, narration: str) -> dict:
+    """Return defensible location metadata; never invent a fallback pin."""
+    title = (article.title or "").lower()
+    context = " ".join([title, article.summary or "", narration or ""]).lower()
+    scope = (getattr(article, "geo_scope", None) or "unknown").lower()
+    state = (article.state or "").strip()
+    city = (article.city or article.district or "").strip()
+    region = ""
+    map_center = None
+
+    if ("modi" in context or "prime minister" in context) and ("tribute" in context or "birth anniversary" in context):
+        scope, state, city, region = "national", "", "INDIA", "INDIA"
+    elif "srinagar" in context and "leh" in context:
+        state, city, region = "Jammu and Kashmir", "Srinagar–Leh corridor", "J&K & LADAKH"
+        map_center = {"lat": 34.25, "lng": 76.9}
+        if scope == "unknown":
+            scope = "local"
+    elif "delhi" in title and ("pollution" in context or "parliament" in context):
+        state, city, region = "Delhi", "New Delhi", "NORTHERN INDIA"
+        if scope == "unknown":
+            scope = "local"
+
+    if scope in {"national", "multi_state"}:
+        return {"geo_scope": scope, "state": "", "city": "INDIA" if scope == "national" else "", "region": "INDIA", "map_center": None}
+
+    if state and not region:
+        value = state.lower()
+        if any(name in value for name in ("jammu", "kashmir", "ladakh", "delhi", "punjab", "haryana", "rajasthan", "himachal", "uttarakhand", "uttar pradesh")):
+            region = "NORTHERN INDIA"
+        elif any(name in value for name in ("maharashtra", "goa", "gujarat")):
+            region = "WESTERN INDIA"
+        elif any(name in value for name in ("west bengal", "bihar", "jharkhand", "odisha", "assam", "sikkim", "arunachal", "manipur", "meghalaya", "mizoram", "nagaland", "tripura")):
+            region = "EASTERN INDIA"
+        elif any(name in value for name in ("kerala", "tamil nadu", "karnataka", "telangana", "andhra", "puducherry")):
+            region = "SOUTHERN INDIA"
+
+    confirmed = bool(state and state.lower() not in {"unconfirmed", "unknown", "location not specified"})
+    return {"geo_scope": scope, "state": state if confirmed else "", "city": city if confirmed else "", "region": region if confirmed else "", "map_center": map_center}
+
+
 def _render_job_payload(episode_id: int, db: Session, render_id: int) -> dict:
     manifest = get_video_manifest(episode_id, db)
     if not manifest["all_ready"]:
@@ -362,16 +402,14 @@ def _render_job_payload(episode_id: int, db: Session, render_id: int) -> dict:
         beats = parse_visual_plan(script.script_text, float(audio.duration_seconds or 0), story.position)
         if not beats:
             raise HTTPException(status_code=422, detail=f"Story {story.position} has an invalid visual timeline.")
+        location = _resolve_story_location(story.article, narration)
         render_stories.append({
             "position": story.position,
             "title": story.article.title,
-            "geo_scope": (getattr(story.article, "geo_scope", None) or "unknown").lower(),
-            "state": story.article.state or "" if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() not in {"national", "multi_state"} else "",
-            "city": (story.article.city or story.article.district or "LOCATION NOT SPECIFIED") if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() not in {"national", "multi_state"} else "INDIA",
+            **location,
             "source": story.article.source or "PUBLIC NEWS BRIEF",
             "summary": story.article.summary or "",
             "published_at": story.article.published_at.isoformat() if story.article.published_at else None,
-            "region": "INDIA" if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() in {"national", "multi_state"} else "",
             "narration": narration,
             "audio_src": f"render-assets/{asset_name}",
             "duration_seconds": float(audio.duration_seconds),
