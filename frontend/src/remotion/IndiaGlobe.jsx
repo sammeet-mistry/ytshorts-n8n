@@ -228,21 +228,21 @@ export default function IndiaGlobe({ story, previousStory, phase, progress = 0, 
     const priorCenter = priorFeature && !priorIsNational ? centroidFor(priorFeature) : { lat: 18, lng: 78 };
 
     if (previousKeyRef.current !== key) {
-      globe.pathsData([]);
+      globe.pathsData(selected.length ? [] : dataRef.current.outline);
       globe.polygonsData(selected);
-      globe.arcsData(priorFeature ? [{
+      globe.arcsData(selected.length && priorFeature && !priorIsNational ? [{
         startLat: priorCenter.lat,
         startLng: priorCenter.lng,
         endLat: center.lat,
         endLng: center.lng,
       }] : []);
-      globe.pointsData([{
+      globe.pointsData(selected.length ? [{
         lat: center.lat, lng: center.lng, alt: 0.05,
         radius: 0.18, color: "#e3120b",
-      }]);
-      globe.ringsData([{
+      }] : []);
+      globe.ringsData(selected.length ? [{
         lat: center.lat, lng: center.lng, maxR: 1, speed: 0.8, period: 1450,
-      }]);
+      }] : []);
       previousKeyRef.current = key;
     }
 
