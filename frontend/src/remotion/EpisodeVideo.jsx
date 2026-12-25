@@ -54,6 +54,10 @@ function Logo() {
   );
 }
 
+function isNationalScope(story) {
+  return ["national", "multi_state"].includes(String(story?.geo_scope || "").toLowerCase());
+}
+
 function editionLabel(editionType) {
   if (editionType === "national") return "NATIONAL NEWS";
   if (editionType === "mixed") return "INDIA · NATIONAL & STATE NEWS";
@@ -113,7 +117,7 @@ function StorySegment({ story, index, totalStories }) {
       <div className="pnb-shade" />
       <header className="pnb-top">
         <div className="pnb-brand"><Logo /> PUBLIC NEWS <span className="pnb-tag">BRIEF</span></div>
-        <div className="pnb-live"><i /> {story.geo_scope === "national" ? "NATIONAL NEWS" : story.geo_scope === "state" ? "STATE NEWS" : "INDIA NEWS"}</div>
+        <div className="pnb-live"><i /> {isNationalScope(story) ? (story.geo_scope === "multi_state" ? "MULTI-STATE NEWS" : "NATIONAL NEWS") : story.geo_scope === "state" || story.geo_scope === "local" ? "STATE NEWS" : "INDIA NEWS"}</div>
       </header>
       <div className="pnb-progress">
         {Array.from({ length: totalStories }).map((_, segment) => (
@@ -121,12 +125,12 @@ function StorySegment({ story, index, totalStories }) {
         ))}
       </div>
       <div className="pnb-top-caption">
-        <div className="pnb-eyebrow">{story.geo_scope === "national" ? "INDIA · NATIONAL" : safeText(story.region, regionForState(story.state))} · STORY {String(index + 1).padStart(2, "0")} OF {String(totalStories).padStart(2, "0")}</div>
-        <div className="pnb-headline-caption">{story.geo_scope === "national" ? "NATIONAL UPDATE" : safeText(story.state, "INDIA").toUpperCase()}</div>
+        <div className="pnb-eyebrow">{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "INDIA · MULTI-STATE" : "INDIA · NATIONAL") : safeText(story.region, regionForState(story.state))} · STORY {String(index + 1).padStart(2, "0")} OF {String(totalStories).padStart(2, "0")}</div>
+        <div className="pnb-headline-caption">{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "MULTI-STATE UPDATE" : "NATIONAL UPDATE") : safeText(story.state, "INDIA").toUpperCase()}</div>
       </div>
       <div className="pnb-location-tag">
-        <span>🇮🇳</span><strong>{story.geo_scope === "national" ? "ACROSS INDIA" : safeText(story.state, "LOCATION UNCONFIRMED")}</strong>
-        <small>{story.geo_scope === "national" ? "NATIONAL" : safeText(story.city, "STATE-WIDE")}</small>
+        <span>🇮🇳</span><strong>{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "MULTIPLE STATES" : "ACROSS INDIA") : safeText(story.state, "LOCATION UNCONFIRMED")}</strong>
+        <small>{isNationalScope(story) ? (story.geo_scope === "multi_state" ? "MULTI-STATE" : "NATIONAL") : safeText(story.city, "STATE-WIDE")}</small>
       </div>
       <article className="pnb-story-card">
         <div className="pnb-card-head">
