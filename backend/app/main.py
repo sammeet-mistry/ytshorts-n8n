@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 
 from app.config import settings
@@ -9,6 +10,19 @@ from app.database_migrations import migrate_episode_date_uniqueness
 from app.news.models import NewsArticle, Episode, EpisodeStory, StoryScript
 from app.audio.models import StoryAudio
 from app.video.models import VideoRender
+
+# Import application routers.
+from app.ai.routes import router as ai_router
+from app.news.routes import router as news_router
+from app.news.verification_routes import router as verification_router
+from app.news.selection_routes import router as selection_router
+from app.news.scripts_routes import router as scripts_router
+from app.news.trending_routes import router as trending_router
+from app.news.trending_analytics import router as trending_analytics_router
+from app.news.location_routes import router as location_router
+from app.news.collection_routes import router as collection_router
+from app.audio.routes import router as audio_router
+from app.video.routes import router as video_router
 
 # Register/create missing tables without dropping or recreating existing tables.
 Base.metadata.create_all(bind=engine)
@@ -54,13 +68,11 @@ def migrate_news_location_columns():
 
 migrate_news_location_columns()
 
-
 app = FastAPI(
     title=settings.APP_NAME,
     description="Indian news discovery and video production backend",
     version="0.7.0",
 )
-
 
 # Allow the React frontend to communicate with FastAPI.
 app.add_middleware(
