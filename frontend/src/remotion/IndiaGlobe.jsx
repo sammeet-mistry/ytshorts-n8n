@@ -230,9 +230,8 @@ export default function IndiaGlobe({ story, previousStory, phase, progress = 0, 
       globe.pointOfView(camera, 0);
       return;
     }
-    const selected = dataRef.current.states.filter(
-      (feature) => stateName(feature) === normalize(story.state),
-    );
+    const selectedFeature = findState(dataRef.current.states, story.state);
+    const selected = selectedFeature ? [selectedFeature] : [];
     const center = story.map_center
       ? { lat: Number(story.map_center.lat), lng: Number(story.map_center.lng) }
       : selected.length ? centroidFor(selected[0]) : { lat: 18, lng: 78 };
