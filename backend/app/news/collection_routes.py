@@ -51,6 +51,7 @@ def matches(result: dict, payload: CollectionRequest) -> bool:
     if payload.region == "All India":
         return True
 
+    # A multi-state story is eligible for every state in its validated list.
     if payload.region in result["regions"]:
         return True
 
@@ -83,13 +84,20 @@ def preview(payload: CollectionRequest):
     validate(payload)
     try:
         items = collect_news(payload.publishers, payload.window_hours)
+        fetched = sum(
+            1 for item in items if item.get("article_text_status") == "fetched"
+        )
         return {
             "status": "preview",
             "publishers_checked": payload.publishers,
             "articles_discovered": len(items),
+            "article_bodies_read": fetched,
+            "article_body_fallbacks": len(items) - fetched,
             "note": (
-                "This is the feed-level count. State and category matches are "
-                "confirmed during collection after AI classification."
+                "State and category matches are confirmed during collection "
+                "after AI classification. Articles whose full text cannot be "
+                "read are classified cautiously from their RSS information "
+                "and flagged for location review if saved."
             ),
         }
     except Exception as exc:
@@ -109,6 +117,9 @@ def run_collection(
         raise HTTPException(502, f"News feeds could not be collected: {exc}") from exc
 
     saved = duplicates = rejected = review = classified = classification_failed = 0
+    article_bodies_read = sum(
+        1 for item in items if item.get("article_text_status") == "fetched"
+    )
     publisher_results = {
         name: {
             "discovered": 0,
@@ -150,7 +161,14 @@ def run_collection(
             publisher_results[source]["filtered_out"] += 1
             continue
 
-        needs_review = result["confidence"] < 0.75 or not result["regions"]
+        # RSS-only classification is retained as a fallback, but always
+        # surfaced for manual review rather than treated as fully verified.
+        article_body_unavailable = item.get("article_text_status") != "fetched"
+        needs_review = (
+            result["confidence"] < 0.75
+            or not result["regions"]
+            or article_body_unavailable
+        )
         if needs_review:
             review += 1
 
@@ -187,6 +205,8 @@ def run_collection(
     return {
         "status": "success",
         "articles_discovered": len(items),
+        "article_bodies_read": article_bodies_read,
+        "article_body_fallbacks": len(items) - article_bodies_read,
         "articles_classified": classified,
         "saved": saved,
         "duplicates_skipped": duplicates,
