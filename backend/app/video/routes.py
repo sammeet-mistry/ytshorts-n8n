@@ -56,7 +56,7 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
         return []
 
     section = re.search(
-        r"VISUAL PLAN\\s*:\\s*(.*?)(?=\\n\\s*(?:SOURCE|EDITOR FLAG)\\s*:|$)",
+        r"VISUAL PLAN\s*:\s*(.*?)(?=\n\s*(?:SOURCE|EDITOR FLAG)\s*:|$)",
         script_text,
         re.IGNORECASE | re.DOTALL,
     )
@@ -65,10 +65,10 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
 
     plan_text = section.group(1).strip()
     timestamp_re = re.compile(
-        r"(?m)^\\s*(?:[-*•]\\s*)?"
-        r"(?P<start_min>\\d{1,2}):(?P<start_sec>[0-5]\\d)"
-        r"(?:\\s*[-–—]\\s*(?P<end_min>\\d{1,2}):(?P<end_sec>[0-5]\\d))?"
-        r"\\s*(?:[—–:]\\s*)?"
+        r"(?m)^\s*(?:[-*•]\s*)?"
+        r"(?P<start_min>\d{1,2}):(?P<start_sec>[0-5]\d)"
+        r"(?:\s*[-–—]\s*(?P<end_min>\d{1,2}):(?P<end_sec>[0-5]\d))?"
+        r"\s*(?:[—–:]\s*)?"
     )
     matches = list(timestamp_re.finditer(plan_text))
     if len(matches) != 3:
@@ -84,20 +84,20 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
             explicit_end = int(time_match.group("end_min")) * 60 + int(time_match.group("end_sec"))
         chunk_end = matches[index + 1].start() if index + 1 < len(matches) else len(plan_text)
         chunk = plan_text[time_match.end():chunk_end].strip()
-        chunk = re.sub(r"^[\\s•*–—-]+", "", chunk)
-        chunk = re.sub(r"^(?:visual|scene)\\s*:\\s*", "", chunk, flags=re.IGNORECASE)
+        chunk = re.sub(r"^[\s•*–—-]+", "", chunk)
+        chunk = re.sub(r"^(?:visual|scene)\s*:\s*", "", chunk, flags=re.IGNORECASE)
         label = re.search(
-            r"(?:\\|\\s*)?(?:on[- ]screen(?:\\s+text)?|screen\\s+text|text)\\s*:\\s*",
+            r"(?:\|\s*)?(?:on[- ]screen(?:\s+text)?|screen\s+text|text)\s*:\s*",
             chunk,
             re.IGNORECASE,
         )
         if label:
-            visual = chunk[:label.start()].strip(" \\t|—–-")
+            visual = chunk[:label.start()].strip(" \t|—–-")
             on_screen = chunk[label.end():].strip()
         else:
             visual, on_screen = chunk.strip(), ""
-        visual = re.sub(r"^[\\s•*]+|[\\s•*]+$", "", visual)
-        on_screen = re.sub(r"^[\\s•*]+|[\\s•*]+$", "", on_screen)
+        visual = re.sub(r"^[\s•*]+|[\s•*]+$", "", visual)
+        on_screen = re.sub(r"^[\s•*]+|[\s•*]+$", "", on_screen)
         if not visual and not on_screen:
             return []
         beats.append({
