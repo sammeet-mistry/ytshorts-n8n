@@ -117,7 +117,7 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
             visual, on_screen = chunk.strip(), ""
 
         visual = re.sub(r"^[\s•*]+|[\s•*]+$", "", visual).strip()
-        on_screen = re.sub(r"^[\s•*'""“”]+|[\s•*'""“”]+$", "", on_screen).strip()
+        on_screen = re.sub(r"^[\s•*]+|[\s•*]+$", "", on_screen).strip()
 
         # Some saved versions repeated the combined visual/on-screen string in both
         # fields. Split it again here so the UI never displays duplicate copy.
