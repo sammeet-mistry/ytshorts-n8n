@@ -131,10 +131,10 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
             if not on_screen:
                 on_screen = embedded.group(1).strip()
         # Never pass prompt fragments or long instructions to visible ticker copy.
-        on_screen = re.split(r"\\s*\\|\\s*", on_screen, maxsplit=1)[0]
+        on_screen = re.split(r"\s*\|\s*", on_screen, maxsplit=1)[0]
         on_screen = re.sub(r"^['\"“”‘’]+|['\"“”‘’]+$", "", on_screen).strip()
-        on_screen = re.sub(r"^(?:on[- ]screen(?:\\s+text)?|screen\\s+text|text)\\s*:\\s*", "", on_screen, flags=re.IGNORECASE)
-        on_screen = re.sub(r"\\s+", " ", on_screen).strip(" \\t|—–-")
+        on_screen = re.sub(r"^(?:on[- ]screen(?:\s+text)?|screen\s+text|text)\s*:\s*", "", on_screen, flags=re.IGNORECASE)
+        on_screen = re.sub(r"\s+", " ", on_screen).strip(" \t|—–-")
         if len(on_screen) > 64:
             on_screen = on_screen[:61].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
         if not visual and not on_screen:
@@ -482,7 +482,7 @@ def _run_render(render_id: int, episode_id: int):
             raise RuntimeError(detail)
 
         job = db.query(VideoRender).filter(VideoRender.id == render_id).first()
-        job.output_path = str(output_path.relative_to(BACKEND_DIR)).replace("\\", "/")
+        job.output_path = str(output_path.relative_to(BACKEND_DIR)).replace("\", "/")
         job.file_size_bytes = output_path.stat().st_size
         job.duration_seconds = payload["total_duration_seconds"]
         job.status = "completed"
