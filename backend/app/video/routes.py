@@ -63,26 +63,52 @@ def parse_visual_plan(script_text: str, audio_duration: float) -> list[dict]:
         return []
 
     plan_text = section.group(1).strip()
-    matches = list(TIME_RANGE_RE.finditer(plan_text))
+    # Supported formats:
+    # 0:24 — Visual description | On-screen: ...
+    # 0:24-0:30 — Visual description | On-screen: ...
+    # 00:24 – 00:30: Visual description
+    timestamp_re = re.compile(
+        r"(?m)^\s*(?:[-*•]\s*)?"
+        r"(?P<start_min>\d{1,2}):(?P<start_sec>[0-5]\d)"
+        r"(?:\s*[-–—]\s*(?P<end_min>\d{1,2}):(?P<end_sec>[0-5]\d))?"
+        r"\s*(?:[—–:]\s*)?"
+    )
+    matches = list(timestamp_re.finditer(plan_text))
     if not matches:
         return []
 
     beats = []
     for index, time_match in enumerate(matches):
         start = int(time_match.group("start_min")) * 60 + int(time_match.group("start_sec"))
-        end = int(time_match.group("end_min")) * 60 + int(time_match.group("end_sec"))
-        if end <= start:
-            continue
+        explicit_end = None
+        if time_match.group("end_min") is not None:
+            explicit_end = int(time_match.group("end_min")) * 60 + int(time_match.group("end_sec"))
 
         chunk_end = matches[index + 1].start() if index + 1 < len(matches) else len(plan_text)
-        chunk = plan_text[time_match.end():chunk_end]
-        visual, on_screen = _clean_visual_chunk(chunk)
+        chunk = plan_text[time_match.end():chunk_end].strip()
+        chunk = re.sub(r"^[\s•*–—-]+", "", chunk)
+        chunk = re.sub(r"^(?:visual|scene)\s*:\s*", "", chunk, flags=re.IGNORECASE)
+
+        label = re.search(
+            r"(?:\|\s*)?(?:on[- ]screen(?:\s+text)?|screen\s+text|text)\s*:\s*",
+            chunk,
+            re.IGNORECASE,
+        )
+        if label:
+            visual = chunk[:label.start()].strip(" \t|—–-")
+            on_screen = chunk[label.end():].strip()
+        else:
+            visual = chunk.strip()
+            on_screen = ""
+
+        visual = re.sub(r"^[\s•*]+|[\s•*]+$", "", visual)
+        on_screen = re.sub(r"^[\s•*]+|[\s•*]+$", "", on_screen)
         if not visual and not on_screen:
             continue
 
         beats.append({
             "script_start_seconds": start,
-            "script_end_seconds": end,
+            "script_end_seconds": explicit_end,
             "visual": visual or on_screen,
             "on_screen_text": on_screen,
         })
@@ -90,27 +116,40 @@ def parse_visual_plan(script_text: str, audio_duration: float) -> list[dict]:
     if not beats:
         return []
 
-    beats.sort(key=lambda item: (item["script_start_seconds"], item["script_end_seconds"]))
+    beats.sort(key=lambda item: item["script_start_seconds"])
     planned_start = beats[0]["script_start_seconds"]
-    planned_end = max(item["script_end_seconds"] for item in beats)
-    planned_span = planned_end - planned_start
-    if planned_span <= 0:
-        return []
+    # For timestamp-only beats, the next timestamp marks the next scene start;
+    # the final scene runs to the end of the measured voiceover.
+    planned_end = max(
+        item["script_end_seconds"] or (
+            beats[index + 1]["script_start_seconds"]
+            if index + 1 < len(beats)
+            else item["script_start_seconds"]
+        )
+        for index, item in enumerate(beats)
+    )
+    if planned_end <= planned_start:
+        # A single timestamp-only scene still occupies the complete narration.
+        planned_end = planned_start + 1
 
-    # Script timestamps are episode-relative. Rebase this story to zero and
-    # stretch/compress its scene beats to the measured approved WAV duration.
-    scale = audio_duration / planned_span
-    previous_end = 0.0
-    for beat in beats:
-        start = (beat["script_start_seconds"] - planned_start) * scale
-        end = (beat["script_end_seconds"] - planned_start) * scale
-        beat["start_seconds"] = round(max(previous_end, start), 3)
-        beat["end_seconds"] = round(max(beat["start_seconds"], end), 3)
-        previous_end = beat["end_seconds"]
+    scale = audio_duration / (planned_end - planned_start)
+    for index, beat in enumerate(beats):
+        start = beat["script_start_seconds"]
+        end = beat["script_end_seconds"]
+        if end is None:
+            end = (
+                beats[index + 1]["script_start_seconds"]
+                if index + 1 < len(beats)
+                else planned_end
+            )
+        # Clamp to the available planned interval and keep scenes sequential.
+        scaled_start = (start - planned_start) * scale
+        scaled_end = (end - planned_start) * scale
+        beat["start_seconds"] = round(max(0.0, scaled_start), 3)
+        beat["end_seconds"] = round(min(audio_duration, max(scaled_start, scaled_end)), 3)
 
     beats[-1]["end_seconds"] = round(audio_duration, 3)
     return beats
-
 
 def serialize_story(story: EpisodeStory, script: StoryScript | None, audio: StoryAudio | None) -> dict:
     article = story.article
