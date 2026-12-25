@@ -45,7 +45,7 @@ function Caption({ text, frame, durationFrames }) {
 
 function Scene({ story, beat, beatIndex, storyIndex, storyFrame, storyFrames, fps }) {
   const frame = useCurrentFrame();
-  const { width, height } = useVideoConfig();
+  const { width } = useVideoConfig();
   const [top, bottom, accent] = COLORS[storyIndex % COLORS.length];
   const fadeIn = interpolate(frame, [0, 14], [0, 1], { extrapolateRight: "clamp" });
   const lift = spring({ frame, fps, config: { damping: 18, stiffness: 85 } });
@@ -113,7 +113,7 @@ function Story({ story, storyIndex, fps }) {
   );
 }
 
-export function EpisodeVideo({ episode_id, stories = [], total_duration_seconds = 120 }) {
+export function EpisodeVideo({ stories = [] }) {
   const { fps } = useVideoConfig();
   let cursor = 0;
   return (
