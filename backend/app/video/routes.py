@@ -12,6 +12,11 @@ from app.news.models import Episode, EpisodeStory, StoryScript
 router = APIRouter(prefix="/video", tags=["Video Studio"])
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
+TIME_RANGE_RE = re.compile(
+    r"(?P<start_min>\d{1,2}):(?P<start_sec>[0-5]\d)\s*[-–—]\s*"
+    r"(?P<end_min>\d{1,2}):(?P<end_sec>[0-5]\d)"
+)
+
 
 def extract_voiceover(script_text: str) -> str:
     match = re.search(
@@ -23,48 +28,81 @@ def extract_voiceover(script_text: str) -> str:
 
 
 def parse_visual_plan(script_text: str, audio_duration: float) -> list[dict]:
+    if not script_text or audio_duration <= 0:
+        return []
+
     section = re.search(
-        r"VISUAL PLAN:\s*(.*?)(?=\nSOURCE:|\nEDITOR FLAG:|$)",
-        script_text or "",
+        r"VISUAL PLAN\s*:\s*(.*?)(?=\n\s*(?:SOURCE|EDITOR FLAG)\s*:|$)",
+        script_text,
         re.IGNORECASE | re.DOTALL,
     )
     if not section:
         return []
 
     beats = []
-    for line in section.group(1).splitlines():
-        line = line.strip()
-        match = re.match(
-            r"^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})\s*[—-]\s*(.*?)(?:\s*\|\s*On-screen:\s*(.*))?$",
-            line,
-            re.IGNORECASE,
-        )
-        if not match:
+    for raw_line in section.group(1).splitlines():
+        line = raw_line.strip()
+        if not line:
             continue
-        start = int(match.group(1)) * 60 + int(match.group(2))
-        end = int(match.group(3)) * 60 + int(match.group(4))
+
+        # Accept numbered/bulleted lines and different dash characters. The
+        # timestamp may be followed by a visual, an on-screen label, or both.
+        time_match = TIME_RANGE_RE.search(line)
+        if not time_match:
+            continue
+
+        start = int(time_match.group("start_min")) * 60 + int(time_match.group("start_sec"))
+        end = int(time_match.group("end_min")) * 60 + int(time_match.group("end_sec"))
         if end <= start:
             continue
+
+        remainder = line[time_match.end():].strip(" \t:|—–-")
+        remainder = re.sub(r"^(?:visual|scene)\s*:\s*", "", remainder, flags=re.IGNORECASE)
+        on_screen_match = re.search(
+            r"\|\s*on[- ]screen(?:\s+text)?\s*:\s*(.*)$",
+            remainder,
+            re.IGNORECASE,
+        )
+        if on_screen_match:
+            visual = remainder[:on_screen_match.start()].strip(" \t|—–-")
+            on_screen_text = on_screen_match.group(1).strip()
+        else:
+            visual = remainder
+            on_screen_text = ""
+
+        # Ignore timestamp-only rows; they cannot guide a visual renderer.
+        if not visual and not on_screen_text:
+            continue
+
         beats.append({
             "script_start_seconds": start,
             "script_end_seconds": end,
-            "visual": match.group(5).strip(),
-            "on_screen_text": (match.group(6) or "").strip(),
+            "visual": visual or on_screen_text,
+            "on_screen_text": on_screen_text,
         })
 
     if not beats:
         return []
 
+    beats.sort(key=lambda item: (item["script_start_seconds"], item["script_end_seconds"]))
+    planned_start = beats[0]["script_start_seconds"]
     planned_end = max(item["script_end_seconds"] for item in beats)
-    if planned_end <= 0:
+    planned_span = planned_end - planned_start
+    if planned_span <= 0:
         return []
 
-    # Existing script timestamps describe editorial proportions. Scale them to
-    # the measured approved WAV duration; never assume the narration is 24 sec.
-    scale = audio_duration / planned_end
-    for beat in beats:
-        beat["start_seconds"] = round(beat["script_start_seconds"] * scale, 3)
-        beat["end_seconds"] = round(beat["script_end_seconds"] * scale, 3)
+    # The existing scripts use episode-level timestamps (each story has a
+    # 24-second slot). Rebase the story's first beat to zero and scale the
+    # planned span to the actual approved WAV duration.
+    scale = audio_duration / planned_span
+    previous_end = 0.0
+    for index, beat in enumerate(beats):
+        start = (beat["script_start_seconds"] - planned_start) * scale
+        end = (beat["script_end_seconds"] - planned_start) * scale
+        beat["start_seconds"] = round(max(previous_end, start), 3)
+        beat["end_seconds"] = round(max(beat["start_seconds"], end), 3)
+        previous_end = beat["end_seconds"]
+
     beats[-1]["end_seconds"] = round(audio_duration, 3)
     return beats
 
@@ -96,7 +134,7 @@ def serialize_story(story: EpisodeStory, script: StoryScript | None, audio: Stor
     duration = float(audio.duration_seconds or 0) if audio else 0
     visual_plan = parse_visual_plan(script.script_text, duration) if script and duration else []
     if script and not visual_plan:
-        problems.append("Script visual plan could not be parsed.")
+        problems.append("Script visual plan could not be parsed. Check that each visual beat has a time range and visual description.")
 
     ready = not problems
     return {
