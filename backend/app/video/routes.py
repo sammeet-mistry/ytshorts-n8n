@@ -71,7 +71,7 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
         r"\s*(?:[—–:]\s*)?"
     )
     matches = list(timestamp_re.finditer(plan_text))
-    if len(matches) != 3:
+    if len(matches) not in {2, 3}:
         return []
 
     slot_start = (story_position - 1) * 24
