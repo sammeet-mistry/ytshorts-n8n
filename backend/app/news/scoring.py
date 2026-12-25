@@ -380,28 +380,43 @@ def score_articles_batch(articles: list) -> list:
     total_articles = len(articles)
 
     print(
-        f"\nStarting sequential Qwen scoring for {total_articles} articles...",
+        f"Starting batch Qwen scoring for {total_articles} articles...",
         flush=True,
     )
 
-    print(
-        "Memory-saving mode enabled: one article per request.",
-        flush=True,
-    )
+    # Prefer one model request for the complete batch. If Qwen returns
+    # malformed or incomplete batch output, retain the existing safe
+    # single-article path as a fallback.
+    try:
+        raw_results = call_scoring_model(articles)
+        validated_results = [
+            validate_score(result, index)
+            for index, result in enumerate(raw_results)
+        ]
+
+        print(
+            f"Batch scoring succeeded: {len(validated_results)} "
+            "articles scored in one Ollama request.",
+            flush=True,
+        )
+        return validated_results
+
+    except Exception as batch_error:
+        print(
+            "Batch scoring failed; falling back to individual requests. "
+            f"Reason: {type(batch_error).__name__}: {batch_error}",
+            flush=True,
+        )
 
     validated_results = []
 
     for index, article in enumerate(articles):
-
         try:
-
             print(
-                f"\nProgress: {index + 1}/{total_articles}",
+                f"Fallback progress: {index + 1}/{total_articles}",
                 flush=True,
             )
-
             scores = score_single_article(article, index)
-
             validated_results.append(scores)
 
             print(
@@ -410,32 +425,20 @@ def score_articles_batch(articles: list) -> list:
                 flush=True,
             )
 
-            print(
-                f"Reason: {scores['scoring_reason']}",
-                flush=True,
-            )
-
         except Exception as error:
-
             print(
-                f"\nSCORING ERROR — ARTICLE {index + 1}",
-                flush=True,
-            )
-
-            print(
+                f"SCORING ERROR — ARTICLE {index + 1}: "
                 f"{type(error).__name__}: {error}",
                 flush=True,
             )
-
             raise RuntimeError(
                 f"Scoring failed for article {index + 1}: "
                 f"{type(error).__name__}: {error}"
             ) from error
 
     print(
-        f"\nSuccessfully scored {len(validated_results)} "
+        f"Fallback scoring completed: {len(validated_results)} "
         f"out of {total_articles} articles.",
         flush=True,
     )
-
     return validated_results
