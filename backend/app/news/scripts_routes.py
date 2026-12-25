@@ -90,7 +90,10 @@ def normalize_state(value):
 
 
 def resolve_article_state(article):
-    """Use an extracted state first; only infer from explicit article text/URL."""
+    """Resolve a state only for geographically state-scoped stories."""
+    geo_scope = str(getattr(article, "geo_scope", "") or "").strip().casefold()
+    if geo_scope in {"national", "multi_state"}:
+        return None
     state = normalize_state(article.state) or normalize_state(getattr(article, "ai_state", None))
     if state:
         return state.title()
@@ -166,6 +169,14 @@ def build_script_prompt(article, position, total_stories, episode_context):
         for beat in range(3)
     ]
 
+    geo_scope = str(getattr(article, "geo_scope", "unknown") or "unknown").strip().casefold()
+    scope_instruction = (
+        "This is NATIONAL news. Treat India as the geographic scope; do not assign or infer a state."
+        if geo_scope == "national" else
+        "This is MULTI-STATE news. Keep the scope regional/national; do not force it into one state."
+        if geo_scope == "multi_state" else
+        "Use the confirmed state only when the event is genuinely state/local scoped."
+    )
     return f"""
 /no_think
 Create ONE factual news segment for Publicnewsbrief.com.
@@ -181,7 +192,8 @@ STRICT REQUIREMENTS:
 - This story has exactly 24 seconds of screen time. Write a natural voiceover of 48-55 spoken words (aim for 52). This is a hard requirement. Write natural narration at a clear newsreader pace that fits approximately 24 seconds. Before returning JSON, silently count the words in voiceover. If below 48, add supported facts, context, attribution, or explanation; if above 55, tighten it. Never add filler, repeat the headline, or invent facts. If the source cannot support 48 words, remain factual and explain the limitation in editor_flag.
 - Use only the article information below. Do not browse or invent facts.
 - Do not treat publisher location as event location.
-- Use only the supplied confirmed state. Never substitute India, a neighbouring state, or the publisher's city.
+- {scope_instruction}
+- Never substitute India, a neighbouring state, or the publisher's city for a confirmed event location.
 - Keep city/district unknown if not explicitly supported.
 - Attribute allegations and claims to the source.
 - No invented dates, quotes, figures, causes, outcomes or coordinates.
@@ -198,7 +210,8 @@ ARTICLE FACTS:
 Title: {article.title}
 Summary: {article.summary or "Not supplied"}
 Event description: {article.event_description or "Not supplied"}
-Confirmed state: {resolve_article_state(article) or "Unknown"}
+Geographic scope: {geo_scope}
+Confirmed state: {resolve_article_state(article) or "Not applicable / unconfirmed"}
 City: {article.city or "Unknown"}
 District: {getattr(article, "district", None) or "Unknown"}
 Event date: {getattr(article, "event_date", None) or "Unknown"}
@@ -286,11 +299,18 @@ def parse_and_validate_script(raw, article, position):
     if previous_end != slot_end:
         raise RuntimeError("Visual beats do not cover the full 24-second story slot.")
 
-    state = resolve_article_state(article) or "Location unconfirmed"
+    state = resolve_article_state(article)
+    geo_scope = str(getattr(article, "geo_scope", "unknown") or "unknown").strip().casefold()
     location = str(data["location"]).strip()
-    # Do not let the model invent a different state or claim a precise location.
-    if state != "Location unconfirmed" and state.casefold() not in location.casefold():
+    # Never force a state onto national or multi-state coverage.
+    if geo_scope == "national":
+        location = "India · National"
+    elif geo_scope == "multi_state":
+        location = "Multiple states · India"
+    elif state and state.casefold() not in location.casefold():
         location = f"{state}; city/district not confirmed unless stated in source."
+    elif not state and not location:
+        location = "Location unconfirmed"
 
     visual_text = "\n".join(
         f"{beat['time']} — {beat['visual']} | On-screen: {beat['on_screen_text']}"
@@ -300,6 +320,7 @@ def parse_and_validate_script(raw, article, position):
         f"STORY {position} OF 5\n"
         f"HEADLINE: {headline}\n"
         f"LOCATION: {location}\n"
+        f"GEO SCOPE: {geo_scope}\n"
         f"VOICEOVER: {voiceover}\n"
         f"VOICE DIRECTION: {str(data['voice_direction']).strip()}\n"
         f"VISUAL PLAN:\n{visual_text}\n"
