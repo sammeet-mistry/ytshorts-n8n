@@ -1,6 +1,7 @@
 import feedparser
 import requests
 from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dateutil import parser
 
 RSS_FEEDS = {
@@ -14,7 +15,8 @@ RSS_FEEDS = {
  "Scroll":"https://feeds.feedburner.com/ScrollinArticles.rss",
 }
 WINDOW_HOURS=24
-REQUEST_TIMEOUT=20
+REQUEST_TIMEOUT=10
+MAX_FEED_WORKERS=8
 
 def parse_timestamp(value):
     if not value: return None
@@ -50,12 +52,56 @@ def collect_news(selected_sources=None,window_hours=WINDOW_HOURS):
     sources=list(RSS_FEEDS) if selected_sources is None else list(selected_sources)
     unknown=[source for source in sources if source not in RSS_FEEDS]
     if unknown: raise ValueError(f"Unsupported publisher(s): {', '.join(unknown)}")
-    now=datetime.now(timezone.utc); result=[]
-    for source in sources:
-        print(f"Collecting from {source}...")
-        found=collect_from_feed(source,RSS_FEEDS[source],now,window_hours)
-        print(f"Eligible articles from {source}: {len(found)}")
-        result.extend(found)
+
+    if not sources:
+        return []
+
+    now=datetime.now(timezone.utc)
+    result=[]
+    seen_urls=set()
+    workers=min(MAX_FEED_WORKERS,len(sources))
+    print(f"Starting parallel news collection from {len(sources)} publisher(s) with {workers} worker(s)...")
+
+    # Each publisher is fetched independently. A slow feed no longer blocks
+    # the other publishers; each request still has its own finite timeout.
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures={
+            executor.submit(
+                collect_from_feed,
+                source,
+                RSS_FEEDS[source],
+                now,
+                window_hours,
+            ): source
+            for source in sources
+        }
+
+        completed=0
+        for future in as_completed(futures):
+            source=futures[future]
+            try:
+                found=future.result()
+            except Exception as error:
+                # Keep collection resilient if an unexpected worker error occurs.
+                print(f"Unexpected collection worker error ({source}): {error}")
+                found=[]
+
+            completed+=1
+            new_count=0
+            for article in found:
+                url=article.get("url")
+                if not url or url in seen_urls:
+                    continue
+                seen_urls.add(url)
+                result.append(article)
+                new_count+=1
+
+            print(
+                f"Collection progress: {completed}/{len(sources)} publishers complete; "
+                f"{source}: {new_count} unique eligible article(s)."
+            )
+
+    print(f"Collection complete: {len(result)} unique eligible article(s) from {len(sources)} publisher(s).")
     return result
 
 def collect_all_news():

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Download, Headphones, LoaderCircle, Play, RefreshCw, Volume2 } from "lucide-react";
+import { CheckCircle2, Download, LoaderCircle, Play, RefreshCw, Volume2 } from "lucide-react";
 import {
   getEpisodes, getScripts, getEpisodeAudio, generateVoiceover,
   generateEpisodeVoiceovers, approveVoiceover, getAudioFileUrl

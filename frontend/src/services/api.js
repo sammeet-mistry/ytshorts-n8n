@@ -1,6 +1,6 @@
 
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001";
+  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 async function request(path, options = {}) {
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -242,3 +242,19 @@ export const approveVoiceover = (audioId) =>
 
 export const getAudioFileUrl = (fileUrl) =>
   fileUrl ? `${API_BASE_URL}${fileUrl}` : "";
+
+// ==================================================
+// SCRIPT-SYNCED VIDEO STUDIO
+// ==================================================
+
+export const getVideoManifest = (episodeId) =>
+  request(`/video/episode/${episodeId}/manifest`);
+
+export const startVideoRender = (episodeId) =>
+  request(`/video/episode/${episodeId}/render`, { method: "POST" });
+
+export const getVideoRenderStatus = (renderId) =>
+  request(`/video/renders/${renderId}`);
+
+export const getVideoRenderDownloadUrl = (renderId) =>
+  `${API_BASE_URL}/video/renders/${renderId}/download`;

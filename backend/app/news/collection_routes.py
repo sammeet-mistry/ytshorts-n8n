@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -119,6 +120,9 @@ def run_collection(
         for name in payload.publishers
     }
 
+    # Check duplicates before invoking the local LLM. Then classify at most
+    # two articles concurrently; database writes remain on this request thread.
+    candidates = []
     for item in items:
         source = item.get("source")
         if source not in publisher_results:
@@ -135,48 +139,61 @@ def run_collection(
             duplicates += 1
             continue
 
-        try:
-            result = classify_article(item)
-            classified += 1
-        except Exception:
-            classification_failed += 1
-            publisher_results[source]["classification_failed"] += 1
-            # Never guess a state. A failed classification is skipped so it
-            # cannot leak into a state-specific collection.
-            continue
+        candidates.append((item, source, url))
 
-        if not matches(result, payload):
-            rejected += 1
-            publisher_results[source]["filtered_out"] += 1
-            continue
+    def classify_candidate(candidate):
+        item, source, url = candidate
+        return candidate, classify_article(item)
 
-        needs_review = result["confidence"] < 0.75 or not result["regions"]
-        if needs_review:
-            review += 1
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = {
+            executor.submit(classify_candidate, candidate): candidate
+            for candidate in candidates
+        }
 
-        db.add(
-            NewsArticle(
-                title=item["title"],
-                url=url,
-                source=source,
-                summary=item.get("summary"),
-                published_at=item.get("published_at"),
-                latest_update_at=item.get("latest_update_at"),
-                state=result["state"],
-                ai_state=result["state"],
-                detected_states=json.dumps(result["regions"]),
-                geo_scope=result["geo_scope"],
-                location_status="needs_review" if needs_review else "ai_classified",
-                location_source="collection_llm",
-                location_review_note=result["reason"],
-                category=result["category"],
-                extraction_status="pending",
-                verification_status="pending",
-                meaningful_update="unknown",
+        for future in as_completed(futures):
+            item, source, url = futures[future]
+            try:
+                _, result = future.result()
+                classified += 1
+            except Exception:
+                classification_failed += 1
+                publisher_results[source]["classification_failed"] += 1
+                # Never guess a state; failed classifications are skipped.
+                continue
+
+            if not matches(result, payload):
+                rejected += 1
+                publisher_results[source]["filtered_out"] += 1
+                continue
+
+            needs_review = result["confidence"] < 0.75 or not result["regions"]
+            if needs_review:
+                review += 1
+
+            db.add(
+                NewsArticle(
+                    title=item["title"],
+                    url=url,
+                    source=source,
+                    summary=item.get("summary"),
+                    published_at=item.get("published_at"),
+                    latest_update_at=item.get("latest_update_at"),
+                    state=result["state"],
+                    ai_state=result["state"],
+                    detected_states=json.dumps(result["regions"]),
+                    geo_scope=result["geo_scope"],
+                    location_status="needs_review" if needs_review else "ai_classified",
+                    location_source="collection_llm",
+                    location_review_note=result["reason"],
+                    category=result["category"],
+                    extraction_status="pending",
+                    verification_status="pending",
+                    meaningful_update="unknown",
+                )
             )
-        )
-        saved += 1
-        publisher_results[source]["saved"] += 1
+            saved += 1
+            publisher_results[source]["saved"] += 1
 
     try:
         db.commit()
