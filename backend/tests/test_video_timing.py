@@ -52,5 +52,29 @@ SOURCE: Example | https://example.com
         self.assertEqual(parse_visual_plan(script, 24.0, 2), [])
 
 
+    def test_story_relative_variable_ranges_map_to_measured_audio(self):
+        script = """VISUAL PLAN:
+00:00-00:09 — National briefing graphic | On-screen: Cabinet decision
+00:09-00:21 — Relevant document and location visuals | On-screen: What changes
+00:21-00:34 — Public impact and next steps | On-screen: What happens next
+SOURCE: Example | https://example.com
+"""
+        beats = parse_visual_plan(script, 31.5, 4)
+        self.assertEqual(len(beats), 3)
+        self.assertEqual(beats[0]["start_seconds"], 0.0)
+        self.assertAlmostEqual(beats[0]["end_seconds"], 31.5 * 9 / 34, places=2)
+        self.assertAlmostEqual(beats[1]["end_seconds"], 31.5 * 21 / 34, places=2)
+        self.assertEqual(beats[-1]["end_seconds"], 31.5)
+
+    def test_story_relative_visual_plan_rejects_gaps(self):
+        script = """VISUAL PLAN:
+00:00-00:09 — First | On-screen: One
+00:10-00:21 — Second | On-screen: Two
+00:21-00:34 — Third | On-screen: Three
+SOURCE: Example | https://example.com
+"""
+        self.assertEqual(parse_visual_plan(script, 30.0, 5), [])
+
+
 if __name__ == "__main__":
     unittest.main()
