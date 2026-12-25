@@ -275,7 +275,7 @@ export default function IndiaGlobe({ story, previousStory, phase, progress = 0, 
       camera = {
         lat: india.lat + (center.lat - india.lat) * easedIn,
         lng: india.lng + (center.lng - india.lng) * easedIn,
-        altitude: india.altitude + (0.46 - india.altitude) * easedIn,
+        altitude: india.altitude + ((selected.length ? 0.46 : 1.55) - india.altitude) * easedIn,
       };
     }
     globe.pointOfView(camera, 0);
