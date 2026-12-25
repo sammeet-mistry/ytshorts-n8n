@@ -130,6 +130,13 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
             visual = visual[:embedded.start()].strip(" \t|—–-")
             if not on_screen:
                 on_screen = embedded.group(1).strip()
+        # Never pass prompt fragments or long instructions to visible ticker copy.
+        on_screen = re.split(r"\\s*\\|\\s*", on_screen, maxsplit=1)[0]
+        on_screen = re.sub(r"^['\"“”‘’]+|['\"“”‘’]+$", "", on_screen).strip()
+        on_screen = re.sub(r"^(?:on[- ]screen(?:\\s+text)?|screen\\s+text|text)\\s*:\\s*", "", on_screen, flags=re.IGNORECASE)
+        on_screen = re.sub(r"\\s+", " ", on_screen).strip(" \\t|—–-")
+        if len(on_screen) > 64:
+            on_screen = on_screen[:61].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
         if not visual and not on_screen:
             return []
 
