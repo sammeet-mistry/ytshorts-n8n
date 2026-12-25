@@ -74,7 +74,7 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
         return []
 
     section = re.search(
-        r"VISUAL\s+PLAN\s*:?\s*(.*?)(?=\n\s*(?:SOURCE|EDITOR\s+FLAG)\s*:|$)",
+        r"VISUAL\\s+PLAN(?:\\s*\\([^\\n)]*\\))?\\s*:?[ \\t]*(.*?)(?=\\n\\s*(?:SOURCE(?:S)?|EDITOR\\s+FLAG|EDITORIAL\\s+NOTES?)\\s*:|$)",
         script_text,
         re.IGNORECASE | re.DOTALL,
     )
@@ -137,7 +137,7 @@ def parse_visual_plan(script_text: str, audio_duration: float, story_position: i
             "script_start_seconds": start,
             "script_end_seconds": explicit_end,
             "visual": visual or on_screen,
-            "on_screen_text": on_screen or visual,
+            "on_screen_text": on_screen,
         })
 
     legacy_start = (story_position - 1) * 24
