@@ -178,16 +178,16 @@ OTHER STORIES IN THIS EPISODE (do not repeat their facts):
 STRICT REQUIREMENTS:
 - Return only compact JSON matching the supplied schema; do not add explanations or markdown.
 - Headline: concise, factual, maximum 10 words.
-- This story has exactly 24 seconds of screen time. Write a natural voiceover of about 48-55 spoken words so it can be read clearly within that slot. Never pad or invent facts. The backend permits up to 120 words, but a longer voiceover will not fit this slot and should be avoided.
+- This story has exactly 24 seconds of screen time. Write a natural voiceover of 48-55 spoken words (aim for 52). This is a hard requirement. Write natural narration at a clear newsreader pace that fits approximately 24 seconds. Before returning JSON, silently count the words in voiceover. If below 48, add supported facts, context, attribution, or explanation; if above 55, tighten it. Never add filler, repeat the headline, or invent facts. If the source cannot support 48 words, remain factual and explain the limitation in editor_flag.
 - Use only the article information below. Do not browse or invent facts.
 - Do not treat publisher location as event location.
 - Use only the supplied confirmed state. Never substitute India, a neighbouring state, or the publisher's city.
 - Keep city/district unknown if not explicitly supported.
 - Attribute allegations and claims to the source.
 - No invented dates, quotes, figures, causes, outcomes or coordinates.
-- Return exactly 3 visual beats, each an 8-second time RANGE, covering the entire story slot continuously and in order.
+- Return exactly 3 visual beats, each with an explicit 8-second time RANGE. The ranges must be contiguous, non-overlapping, chronological, and cover this story's full 24-second slot.
 - Use these exact time ranges in the "time" fields: {visual_timestamps[0]}, {visual_timestamps[1]}, {visual_timestamps[2]}.
-- Timestamp format must be MM:SS-MM:SS (for example, 00:00-00:08). Never return a single timestamp.
+- Timestamp format must be MM:SS-MM:SS (for example, 00:24-00:32). Never return a single timestamp, a timestamp outside this story's slot, gaps, or overlaps. Timestamps describe visual beats only; they must never trim, extend, or replace voiceover audio duration. Video timing is normalized later to the measured approved WAV duration.
 - Keep every field concise. The final formatted script must be no more than 2,000 characters.
 - Use simple readable on-screen text. No fake footage or precise pins.
 - Story 1 opens the video; story 5 closes it. No separate intro/outro.
@@ -234,8 +234,8 @@ def parse_and_validate_script(raw, article, position):
     words = re.findall(r"\b[\w’'-]+\b", voiceover)
     if len(headline.split()) > 10:
         raise RuntimeError("Headline exceeds 10 words.")
-    if len(words) < 42 or len(words) > 120:
-        raise RuntimeError(f"Voiceover has {len(words)} words; required range is 42-120.")
+    if len(words) < 48 or len(words) > 55:
+        raise RuntimeError(f"Voiceover has {len(words)} words; required range is 48-55 for a 24-second story slot.")
 
     visuals = data["visual_plan"]
     if not isinstance(visuals, list) or len(visuals) != 3:
@@ -516,8 +516,8 @@ def validate_saved_script(script_text, position):
     if not match:
         raise RuntimeError("Saved script has no complete VOICEOVER section.")
     words = re.findall(r"\b[\w’'-]+\b", match.group(1))
-    if not 42 <= len(words) <= 120:
-        raise RuntimeError(f"Saved voiceover has {len(words)} words; expected 42-120.")
+    if not 48 <= len(words) <= 55:
+        raise RuntimeError(f"Saved voiceover has {len(words)} words; expected 48-55 for a 24-second story slot.")
     if f"STORY {position} OF 5" not in script_text:
         raise RuntimeError("Saved script has the wrong story position.")
 
