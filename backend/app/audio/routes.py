@@ -186,7 +186,7 @@ def generate_for_script(script_id: int, db: Session, options: VoiceSettings) -> 
         if output_path.stat().st_size < 1000:
             raise ValueError("Generated audio file is unexpectedly small.")
 
-record.audio_path = str(output_path.relative_to(BACKEND_DIR)).replace("\\", "/")
+        record.audio_path = str(output_path.relative_to(BACKEND_DIR)).replace("\\", "/")
         record.file_size_bytes = output_path.stat().st_size
         record.duration_seconds = round(duration, 2)
         record.status = "completed"
