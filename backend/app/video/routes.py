@@ -1,16 +1,29 @@
 import hashlib
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
 import re
+from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.audio.models import StoryAudio
 from app.database import get_database
 from app.news.models import Episode, EpisodeStory, StoryScript
+from app.video.models import VideoRender
 
 router = APIRouter(prefix="/video", tags=["Video Studio"])
 BACKEND_DIR = Path(__file__).resolve().parents[2]
+PROJECT_DIR = BACKEND_DIR.parent
+FRONTEND_DIR = PROJECT_DIR / "frontend"
+RENDER_ROOT = BACKEND_DIR / "storage" / "videos"
+REMOTION_ASSETS = FRONTEND_DIR / "public" / "render-assets"
 
 TIME_RANGE_RE = re.compile(
     r"(?P<start_min>\d{1,2}):(?P<start_sec>[0-5]\d)\s*[-–—]\s*"
@@ -231,3 +244,192 @@ def get_video_manifest(episode_id: int, db: Session = Depends(get_database)):
             "script_audio_hash_validation": True,
         },
     }
+
+
+def _render_job_payload(episode_id: int, db: Session, render_id: int) -> dict:
+    manifest = get_video_manifest(episode_id, db)
+    if not manifest["all_ready"]:
+        raise HTTPException(status_code=422, detail="All five stories must have a current script and approved voiceover before rendering.")
+
+    stories = (
+        db.query(EpisodeStory)
+        .filter(EpisodeStory.episode_id == episode_id)
+        .order_by(EpisodeStory.position)
+        .all()
+    )
+    scripts = db.query(StoryScript).filter(StoryScript.episode_id == episode_id).all()
+    scripts_by_article = {item.article_id: item for item in scripts}
+    script_ids = [item.id for item in scripts]
+    audios = (
+        db.query(StoryAudio)
+        .filter(StoryAudio.episode_id == episode_id, StoryAudio.script_id.in_(script_ids))
+        .order_by(StoryAudio.version.desc())
+        .all()
+    )
+    approved = {}
+    for item in audios:
+        if item.is_approved and item.status == "completed":
+            approved.setdefault(item.script_id, item)
+
+    REMOTION_ASSETS.mkdir(parents=True, exist_ok=True)
+    render_stories = []
+    for story in stories:
+        script = scripts_by_article[story.article_id]
+        audio = approved.get(script.id)
+        if not audio:
+            raise HTTPException(status_code=409, detail=f"Story {story.position} lost its approved voiceover.")
+        narration = extract_voiceover(script.script_text)
+        digest = hashlib.sha256(narration.encode("utf-8")).hexdigest()
+        if digest != audio.script_hash:
+            raise HTTPException(status_code=409, detail=f"Story {story.position} script no longer matches its approved voiceover.")
+        source_audio = BACKEND_DIR / audio.audio_path
+        if not source_audio.is_file():
+            raise HTTPException(status_code=404, detail=f"Story {story.position} approved WAV is missing.")
+        asset_name = f"episode_{episode_id}_render_{render_id}_story_{story.position}.wav"
+        shutil.copy2(source_audio, REMOTION_ASSETS / asset_name)
+        beats = parse_visual_plan(script.script_text, float(audio.duration_seconds or 0), story.position)
+        if not beats:
+            raise HTTPException(status_code=422, detail=f"Story {story.position} has an invalid visual timeline.")
+        render_stories.append({
+            "position": story.position,
+            "title": story.article.title,
+            "state": story.article.state or "",
+            "narration": narration,
+            "audio_src": f"render-assets/{asset_name}",
+            "duration_seconds": float(audio.duration_seconds),
+            "beats": beats,
+            "script_id": script.id,
+            "audio_id": audio.id,
+            "article_id": story.article_id,
+        })
+    total_duration = sum(item["duration_seconds"] for item in render_stories)
+    return {
+        "episode_id": episode_id,
+        "render_id": render_id,
+        "title": "Publicnewsbrief.com",
+        "width": 1080,
+        "height": 1920,
+        "fps": 30,
+        "stories": render_stories,
+        "total_duration_seconds": total_duration,
+    }
+
+
+def _run_render(render_id: int, episode_id: int):
+    db = SessionLocalForVideo()
+    asset_names = []
+    try:
+        job = db.query(VideoRender).filter(VideoRender.id == render_id).first()
+        if not job:
+            return
+        job.status = "rendering"
+        job.started_at = datetime.utcnow()
+        db.commit()
+
+        payload = _render_job_payload(episode_id, db, render_id)
+        asset_names = [story["audio_src"].split("/", 1)[1] for story in payload["stories"]]
+        RENDER_ROOT.mkdir(parents=True, exist_ok=True)
+        job_dir = RENDER_ROOT / f"episode_{episode_id}" / f"render_{render_id}"
+        job_dir.mkdir(parents=True, exist_ok=True)
+        props_path = job_dir / "props.json"
+        output_path = job_dir / f"publicnewsbrief_episode_{episode_id}.mp4"
+        props_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+        npm = "npm.cmd" if os.name == "nt" else "npm"
+        command = [
+            npm, "exec", "--", "remotion", "render",
+            "src/remotion/index.jsx", "PublicNewsEpisode", str(output_path),
+            f"--props={props_path}", "--codec=h264", "--crf=18",
+            "--pixel-format=yuv420p", "--concurrency=2",
+        ]
+        completed = subprocess.run(
+            command, cwd=FRONTEND_DIR, capture_output=True, text=True,
+            timeout=3600, check=False,
+        )
+        if completed.returncode != 0 or not output_path.is_file():
+            detail = (completed.stderr or completed.stdout or "Remotion render failed.")[-12000:]
+            raise RuntimeError(detail)
+
+        job = db.query(VideoRender).filter(VideoRender.id == render_id).first()
+        job.output_path = str(output_path.relative_to(BACKEND_DIR)).replace("\\", "/")
+        job.file_size_bytes = output_path.stat().st_size
+        job.duration_seconds = payload["total_duration_seconds"]
+        job.status = "completed"
+        job.completed_at = datetime.utcnow()
+        job.error_message = None
+        db.commit()
+    except Exception as error:
+        db.rollback()
+        job = db.query(VideoRender).filter(VideoRender.id == render_id).first()
+        if job:
+            job.status = "failed"
+            job.error_message = str(error)[-12000:]
+            job.completed_at = datetime.utcnow()
+            db.commit()
+    finally:
+        for asset_name in asset_names:
+            asset = REMOTION_ASSETS / asset_name
+            if asset.exists():
+                asset.unlink()
+        db.close()
+
+
+from app.database import SessionLocal as SessionLocalForVideo
+
+
+@router.post("/episode/{episode_id}/render", status_code=202)
+def start_episode_render(
+    episode_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_database),
+):
+    episode = db.query(Episode).filter(Episode.id == episode_id).first()
+    if not episode:
+        raise HTTPException(status_code=404, detail="Episode not found.")
+    manifest = get_video_manifest(episode_id, db)
+    if not manifest["all_ready"]:
+        raise HTTPException(status_code=422, detail="All five stories must be ready before rendering.")
+    active = db.query(VideoRender).filter(
+        VideoRender.episode_id == episode_id,
+        VideoRender.status.in_(["queued", "rendering"]),
+    ).first()
+    if active:
+        return {"render_id": active.id, "status": active.status, "message": "A render is already in progress."}
+    job = VideoRender(episode_id=episode_id, status="queued")
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    background_tasks.add_task(_run_render, job.id, episode_id)
+    return {"render_id": job.id, "status": job.status, "message": "Video render queued. Approved voiceovers will be reused."}
+
+
+@router.get("/renders/{render_id}")
+def get_render_status(render_id: int, db: Session = Depends(get_database)):
+    job = db.query(VideoRender).filter(VideoRender.id == render_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Render job not found.")
+    return {
+        "render_id": job.id,
+        "episode_id": job.episode_id,
+        "status": job.status,
+        "duration_seconds": job.duration_seconds,
+        "file_size_bytes": job.file_size_bytes,
+        "error_message": job.error_message,
+        "created_at": job.created_at.isoformat() if job.created_at else None,
+        "completed_at": job.completed_at.isoformat() if job.completed_at else None,
+        "download_url": f"/video/renders/{job.id}/download" if job.status == "completed" else None,
+    }
+
+
+@router.get("/renders/{render_id}/download")
+def download_render(render_id: int, db: Session = Depends(get_database)):
+    job = db.query(VideoRender).filter(VideoRender.id == render_id).first()
+    if not job or job.status != "completed" or not job.output_path:
+        raise HTTPException(status_code=404, detail="Completed MP4 is not available.")
+    output = BACKEND_DIR / job.output_path
+    if not output.is_file():
+        raise HTTPException(status_code=404, detail="Rendered MP4 file is missing from storage.")
+    return FileResponse(
+        output, media_type="video/mp4",
+        filename=f"publicnewsbrief_episode_{job.episode_id}.mp4",
+    )
