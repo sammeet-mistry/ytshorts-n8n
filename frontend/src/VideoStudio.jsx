@@ -8,6 +8,18 @@ function formatSeconds(value) {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+function editionName(value) {
+  if (value === "national") return "National edition";
+  if (value === "state") return "State edition";
+  return "Mixed edition";
+}
+
+function storyScopeLabel(story) {
+  if (story.geo_scope === "national") return "National · India";
+  if (story.geo_scope === "multi_state") return "Multi-state · India";
+  return [story.state, story.city || story.district].filter(Boolean).join(" · ") || "Location unconfirmed";
+}
+
 function Status({ ready }) {
   return (
     <span className={`video-status ${ready ? "is-ready" : "is-blocked"}`}>
@@ -119,7 +131,7 @@ export default function VideoStudio() {
         </label>
         {manifest && (
           <div className="video-studio-progress">
-            <strong>{readyCount} / 5</strong>
+            <strong>{readyCount} / {manifest.story_count}</strong>
             <span>stories ready for video</span>
           </div>
         )}
@@ -140,8 +152,9 @@ export default function VideoStudio() {
 
           <section className="video-studio-summary">
             <div><span>Episode</span><strong>#{manifest.episode_id} · {manifest.episode_title}</strong></div>
+            <div><span>Edition</span><strong>{editionName(manifest.edition_type)}</strong></div>
             <div><span>Production assets</span><strong>{readyCount} of {manifest.story_count} ready</strong></div>
-            <div><span>Voiceover policy</span><strong>Reuse approved audio</strong></div>
+            <div><span>Runtime</span><strong>{formatSeconds((manifest.stories || []).reduce((sum, story) => sum + (story.audio_duration_seconds || 0), 0) + 9.7)} approx. · voiceover-led</strong></div>
           </section>
 
           <div className="video-story-list">
@@ -151,7 +164,7 @@ export default function VideoStudio() {
                   <div>
                     <span className="video-story-kicker">STORY {story.position} · SCRIPT #{story.script_id ?? "—"}</span>
                     <h3>{story.title}</h3>
-                    <p>{[story.state, story.audio_duration_seconds ? `${story.audio_duration_seconds.toFixed(1)} sec narration` : null].filter(Boolean).join(" · ")}</p>
+                    <p>{[storyScopeLabel(story), story.audio_duration_seconds ? `${story.audio_duration_seconds.toFixed(1)} sec narration` : null].filter(Boolean).join(" · ")}</p>
                   </div>
                   <Status ready={story.ready_for_video} />
                 </div>
@@ -191,14 +204,14 @@ export default function VideoStudio() {
           </div>
 
           {!manifest.all_ready && (
-            <div className="video-studio-alert"><AlertCircle size={17} />Video production is blocked until all five stories have a matching script and an approved, accessible voiceover.</div>
+            <div className="video-studio-alert"><AlertCircle size={17} />Video production is blocked until every selected story has a matching script and an approved, accessible voiceover.</div>
           )}
           {manifest.all_ready && (
             <section className="video-render-panel">
               <div>
                 <span className="video-studio-eyebrow">FINAL VIDEO EXPORT</span>
                 <h3>Render episode MP4</h3>
-                <p>Combines all five approved WAV files with script-aligned scenes and captions. Narration will not be regenerated.</p>
+                <p>Combines the approved WAV files with script-aligned scenes and captions. Runtime follows the actual voiceover lengths, plus the opening and closing sequence. Narration will not be regenerated.</p>
               </div>
               <button className="video-render-button" onClick={createVideo} disabled={rendering || ["queued", "rendering"].includes(renderJob?.status)}>
                 {rendering || ["queued", "rendering"].includes(renderJob?.status) ? <LoaderCircle className="spin" size={17} /> : <Film size={17} />}
