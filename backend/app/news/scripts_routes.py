@@ -90,7 +90,10 @@ def normalize_state(value):
 
 
 def resolve_article_state(article):
-    """Use an extracted state first; only infer from explicit article text/URL."""
+    """Resolve a state only for geographically state-scoped stories."""
+    geo_scope = str(getattr(article, "geo_scope", "") or "").strip().casefold()
+    if geo_scope in {"national", "multi_state"}:
+        return None
     state = normalize_state(article.state) or normalize_state(getattr(article, "ai_state", None))
     if state:
         return state.title()
@@ -154,23 +157,19 @@ def editorial_eligibility(stories):
 
 
 def build_script_prompt(article, position, total_stories, episode_context):
-    slot_start = (position - 1) * 24
-    slot_end = position * 24
-    def format_time(seconds):
-        return f"{seconds // 60:02d}:{seconds % 60:02d}"
-
-    start_time = format_time(slot_start)
-    end_time = format_time(slot_end)
-    visual_timestamps = [
-        f"{format_time(slot_start + beat * 8)}-{format_time(slot_start + (beat + 1) * 8)}"
-        for beat in range(3)
-    ]
-
+    geo_scope = str(getattr(article, "geo_scope", "unknown") or "unknown").strip().casefold()
+    scope_instruction = (
+        "This is NATIONAL news. Treat India as the geographic scope; do not assign or infer a state."
+        if geo_scope == "national" else
+        "This is MULTI-STATE news. Keep the scope regional/national; do not force it into one state."
+        if geo_scope == "multi_state" else
+        "Use the confirmed state only when the event is genuinely state/local scoped."
+    )
     return f"""
 /no_think
 Create ONE factual news segment for Publicnewsbrief.com.
-This is story {position} of {total_stories} in ONE 120-second video.
-Its exclusive time slot is {start_time} to {end_time}.
+This is story {position} of {total_stories} in an episode containing up to five stories.
+There is NO fixed episode duration and NO fixed duration per story. The final video runtime is determined by the approved voiceovers.
 
 OTHER STORIES IN THIS EPISODE (do not repeat their facts):
 {episode_context}
@@ -178,27 +177,30 @@ OTHER STORIES IN THIS EPISODE (do not repeat their facts):
 STRICT REQUIREMENTS:
 - Return only compact JSON matching the supplied schema; do not add explanations or markdown.
 - Headline: concise, factual, maximum 10 words.
-- This story has exactly 24 seconds of screen time. Write a natural voiceover of about 48-55 spoken words so it can be read clearly within that slot. Never pad or invent facts. The backend permits up to 120 words, but a longer voiceover will not fit this slot and should be avoided.
+- Write a natural voiceover of approximately 35-85 spoken words, choosing the length that the available facts genuinely need. A simple update may be shorter; a complex or nationally significant story may need more context. Do not pad, repeat the headline, or invent facts.
+- Use a natural newsreader pace. Do not write to a fixed number of seconds. The actual approved WAV duration will determine the story's screen time.
 - Use only the article information below. Do not browse or invent facts.
 - Do not treat publisher location as event location.
-- Use only the supplied confirmed state. Never substitute India, a neighbouring state, or the publisher's city.
+- {scope_instruction}
+- Never substitute India, a neighbouring state, or the publisher's city for a confirmed event location.
 - Keep city/district unknown if not explicitly supported.
 - Attribute allegations and claims to the source.
 - No invented dates, quotes, figures, causes, outcomes or coordinates.
-- Return exactly 3 visual beats, each an 8-second time RANGE, covering the entire story slot continuously and in order.
-- Use these exact time ranges in the "time" fields: {visual_timestamps[0]}, {visual_timestamps[1]}, {visual_timestamps[2]}.
-- Timestamp format must be MM:SS-MM:SS (for example, 00:00-00:08). Never return a single timestamp.
+- Return exactly 3 visual beats. Each beat must have an explicit MM:SS-MM:SS time RANGE relative to the START OF THIS STORY (not the whole episode).
+- The first range must start at 00:00. Ranges must be contiguous, chronological and non-overlapping. Use variable beat lengths that suit the narration; do not force 8-second beats or a 24-second story.
+- The final range should cover the estimated narration duration at a clear newsreader pace (roughly 2.1-2.4 spoken words per second). The backend will scale this visual timeline to the measured approved WAV duration.
+- Timestamp ranges must have explicit start and end times. Never use a single timestamp, gaps, overlaps, or episode-relative timestamps.
 - Keep every field concise. The final formatted script must be no more than 2,000 characters.
 - Use simple readable on-screen text. No fake footage or precise pins.
-- Story 1 opens the video; story 5 closes it. No separate intro/outro.
 - Do not write source URL in the JSON; backend adds the verified URL from the database.
-- If source facts are insufficient for a full voiceover, use only supported facts and clearly explain the gap in editor_flag.
+- If source facts are insufficient for a longer voiceover, keep it concise and explain the limitation in editor_flag.
 
 ARTICLE FACTS:
 Title: {article.title}
 Summary: {article.summary or "Not supplied"}
 Event description: {article.event_description or "Not supplied"}
-Confirmed state: {resolve_article_state(article) or "Unknown"}
+Geographic scope: {geo_scope}
+Confirmed state: {resolve_article_state(article) or "Not applicable / unconfirmed"}
 City: {article.city or "Unknown"}
 District: {getattr(article, "district", None) or "Unknown"}
 Event date: {getattr(article, "event_date", None) or "Unknown"}
@@ -234,16 +236,14 @@ def parse_and_validate_script(raw, article, position):
     words = re.findall(r"\b[\w’'-]+\b", voiceover)
     if len(headline.split()) > 10:
         raise RuntimeError("Headline exceeds 10 words.")
-    if len(words) < 42 or len(words) > 120:
-        raise RuntimeError(f"Voiceover has {len(words)} words; required range is 42-120.")
+    if len(words) < 30 or len(words) > 100:
+        raise RuntimeError(f"Voiceover has {len(words)} words; use a natural, fact-led length between 30 and 100 words.")
 
     visuals = data["visual_plan"]
     if not isinstance(visuals, list) or len(visuals) != 3:
         raise RuntimeError("Visual plan must contain exactly 3 timestamped beats.")
 
-    slot_start = (position - 1) * 24
-    slot_end = position * 24
-    previous_end = slot_start
+    previous_end = 0
     for beat in visuals:
         timestamp = str(beat.get("time", "")).strip()
         match = re.fullmatch(
@@ -253,44 +253,40 @@ def parse_and_validate_script(raw, article, position):
         if not match:
             raise RuntimeError(
                 f"Invalid visual timestamp range: {timestamp or '(blank)'}. "
-                "Use MM:SS-MM:SS, for example 00:00-00:08."
+                "Use story-relative MM:SS-MM:SS, beginning at 00:00."
             )
 
         start_seconds = int(match.group(1)) * 60 + int(match.group(2))
         end_seconds = int(match.group(3)) * 60 + int(match.group(4))
-        if end_seconds <= start_seconds:
-            raise RuntimeError(f"Visual timestamp range {timestamp} has an invalid end time.")
-        if start_seconds != previous_end:
+        if start_seconds != previous_end or end_seconds <= start_seconds:
             raise RuntimeError(
-                f"Visual timestamp range {timestamp} is out of order or leaves a gap. "
-                "The three 8-second beats must cover the story slot continuously."
+                f"Visual timestamp range {timestamp} is out of order, overlapping, or leaves a gap."
             )
-        if start_seconds < slot_start or end_seconds > slot_end:
-            raise RuntimeError(
-                f"Visual timestamp range {timestamp} falls outside this story's "
-                f"{slot_start // 60:02d}:{slot_start % 60:02d}-"
-                f"{slot_end // 60:02d}:{slot_end % 60:02d} slot."
-            )
-        if end_seconds - start_seconds != 8:
-            raise RuntimeError(f"Visual timestamp range {timestamp} must be exactly 8 seconds.")
+        if end_seconds > 90:
+            raise RuntimeError("Visual plan exceeds 90 seconds; shorten the narration or simplify the visual timeline.")
         if not beat.get("visual") or not beat.get("on_screen_text"):
             raise RuntimeError("Every visual beat needs a visual and on-screen text.")
 
-        # Store a consistent, zero-padded timestamp in the final saved script.
         beat["time"] = (
             f"{start_seconds // 60:02d}:{start_seconds % 60:02d}-"
             f"{end_seconds // 60:02d}:{end_seconds % 60:02d}"
         )
         previous_end = end_seconds
 
-    if previous_end != slot_end:
-        raise RuntimeError("Visual beats do not cover the full 24-second story slot.")
+    if previous_end < 8:
+        raise RuntimeError("Visual timeline is too short to cover a complete news segment.")
 
-    state = resolve_article_state(article) or "Location unconfirmed"
+    state = resolve_article_state(article)
+    geo_scope = str(getattr(article, "geo_scope", "unknown") or "unknown").strip().casefold()
     location = str(data["location"]).strip()
-    # Do not let the model invent a different state or claim a precise location.
-    if state != "Location unconfirmed" and state.casefold() not in location.casefold():
+    if geo_scope == "national":
+        location = "India · National"
+    elif geo_scope == "multi_state":
+        location = "Multiple states · India"
+    elif state and state.casefold() not in location.casefold():
         location = f"{state}; city/district not confirmed unless stated in source."
+    elif not state and not location:
+        location = "Location unconfirmed"
 
     visual_text = "\n".join(
         f"{beat['time']} — {beat['visual']} | On-screen: {beat['on_screen_text']}"
@@ -300,6 +296,7 @@ def parse_and_validate_script(raw, article, position):
         f"STORY {position} OF 5\n"
         f"HEADLINE: {headline}\n"
         f"LOCATION: {location}\n"
+        f"GEO SCOPE: {geo_scope}\n"
         f"VOICEOVER: {voiceover}\n"
         f"VOICE DIRECTION: {str(data['voice_direction']).strip()}\n"
         f"VISUAL PLAN:\n{visual_text}\n"
@@ -516,8 +513,8 @@ def validate_saved_script(script_text, position):
     if not match:
         raise RuntimeError("Saved script has no complete VOICEOVER section.")
     words = re.findall(r"\b[\w’'-]+\b", match.group(1))
-    if not 42 <= len(words) <= 120:
-        raise RuntimeError(f"Saved voiceover has {len(words)} words; expected 42-120.")
+    if not 30 <= len(words) <= 100:
+        raise RuntimeError("Saved voiceover must contain between 30 and 100 spoken words.")
     if f"STORY {position} OF 5" not in script_text:
         raise RuntimeError("Saved script has the wrong story position.")
 
@@ -529,42 +526,30 @@ def validate_saved_script(script_text, position):
     if not visual_section:
         raise RuntimeError("Saved script has no complete VISUAL PLAN section.")
 
-    visual_lines = [
-        line.strip()
-        for line in visual_section.group(1).splitlines()
-        if line.strip()
-    ]
+    visual_lines = [line.strip() for line in visual_section.group(1).splitlines() if line.strip()]
     if len(visual_lines) != 3:
         raise RuntimeError("Saved script must contain exactly 3 visual timestamp ranges.")
 
-    slot_start = (position - 1) * 24
-    slot_end = position * 24
-    previous_end = slot_start
+    legacy_start = (position - 1) * 24
+    previous_end = legacy_start if visual_lines[0].startswith(f"{legacy_start // 60:02d}:{legacy_start % 60:02d}-") else 0
+    legacy_format = previous_end == legacy_start and legacy_start != 0
     for line in visual_lines:
-        match = re.match(
-            r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})\s+—",
-            line,
-        )
-        if not match:
-            raise RuntimeError(
-                f"Saved visual timestamp is invalid: {line}. "
-                "Expected MM:SS-MM:SS."
-            )
-        start_seconds = int(match.group(1)) * 60 + int(match.group(2))
-        end_seconds = int(match.group(3)) * 60 + int(match.group(4))
-        if (
-            start_seconds != previous_end
-            or end_seconds - start_seconds != 8
-            or end_seconds > slot_end
-        ):
-            raise RuntimeError(
-                f"Saved visual timestamp range in '{line}' is out of order, "
-                "incorrectly timed, or outside its story slot."
-            )
+        timestamp = re.match(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})\s+—", line)
+        if not timestamp:
+            raise RuntimeError(f"Saved visual timestamp is invalid: {line}. Expected MM:SS-MM:SS.")
+        start_seconds = int(timestamp.group(1)) * 60 + int(timestamp.group(2))
+        end_seconds = int(timestamp.group(3)) * 60 + int(timestamp.group(4))
+        if start_seconds != previous_end or end_seconds <= start_seconds:
+            raise RuntimeError(f"Saved visual timestamp range in '{line}' is out of order or leaves a gap.")
+        if legacy_format and end_seconds - start_seconds != 8:
+            raise RuntimeError("Legacy saved visual beats must remain 8 seconds each.")
         previous_end = end_seconds
 
-    if previous_end != slot_end:
-        raise RuntimeError("Saved visual timestamps do not cover the full story slot.")
+    if legacy_format:
+        if previous_end != position * 24:
+            raise RuntimeError("Saved legacy visual timestamps do not cover the full story slot.")
+    elif previous_end < 8 or previous_end > 90:
+        raise RuntimeError("Saved story-relative visual timeline must cover between 8 and 90 seconds.")
     return True
 
 

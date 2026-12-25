@@ -15,6 +15,7 @@ from app.news.models import (
     StoryScript,
 )
 from app.audio.models import StoryAudio
+from app.video.models import VideoRender
 
 # Import application routers.
 from app.ai.routes import router as ai_router
@@ -115,5 +116,6 @@ def health():
         "verification_engine": "registered",
         "editorial_selection_engine": "registered",
         "script_engine": "registered",
-        "voiceover_engine": "registered"
+        "voiceover_engine": "registered",
+        "video_render_engine": "registered"
     }

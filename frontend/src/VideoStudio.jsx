@@ -1,11 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, Clock3, FileAudio, Film, LoaderCircle, RefreshCw, ShieldCheck } from "lucide-react";
-import { getEpisodes, getVideoManifest } from "./services/api";
+import { getEpisodes, getVideoManifest, startVideoRender, getVideoRenderStatus, getVideoRenderDownloadUrl } from "./services/api";
 import "./VideoStudio.css";
 
 function formatSeconds(value) {
   const seconds = Math.max(0, Math.floor(Number(value) || 0));
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function editionName(value) {
+  if (value === "national") return "National edition";
+  if (value === "state") return "State edition";
+  return "Mixed edition";
+}
+
+function storyScopeLabel(story) {
+  if (story.geo_scope === "national") return "National · India";
+  if (story.geo_scope === "multi_state") return "Multi-state · India";
+  return [story.state, story.city || story.district].filter(Boolean).join(" · ") || "Location unconfirmed";
 }
 
 function Status({ ready }) {
@@ -25,6 +37,8 @@ export default function VideoStudio() {
   const [manifest, setManifest] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [renderJob, setRenderJob] = useState(null);
+  const [rendering, setRendering] = useState(false);
 
   useEffect(() => {
     getEpisodes()
@@ -61,6 +75,36 @@ export default function VideoStudio() {
     [manifest]
   );
 
+  useEffect(() => {
+    if (!renderJob?.render_id || !["queued", "rendering"].includes(renderJob.status)) return undefined;
+    const timer = window.setInterval(async () => {
+      try {
+        const latest = await getVideoRenderStatus(renderJob.render_id);
+        setRenderJob(latest);
+        if (["completed", "failed"].includes(latest.status)) setRendering(false);
+      } catch (err) {
+        setError(err.message || "Unable to check render progress.");
+        setRenderJob((current) => current ? { ...current, status: "failed", error_message: err.message } : current);
+        setRendering(false);
+      }
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [renderJob?.render_id, renderJob?.status]);
+
+  const createVideo = async () => {
+    if (!episodeId || !manifest?.all_ready || rendering) return;
+    setRendering(true);
+    setRenderJob(null);
+    setError("");
+    try {
+      const job = await startVideoRender(Number(episodeId));
+      setRenderJob(job);
+    } catch (err) {
+      setError(err.message || "Unable to start video rendering.");
+      setRendering(false);
+    }
+  };
+
   return (
     <div className="video-studio-page">
       <header className="video-studio-intro">
@@ -87,7 +131,7 @@ export default function VideoStudio() {
         </label>
         {manifest && (
           <div className="video-studio-progress">
-            <strong>{readyCount} / 5</strong>
+            <strong>{readyCount} / {manifest.story_count}</strong>
             <span>stories ready for video</span>
           </div>
         )}
@@ -108,8 +152,9 @@ export default function VideoStudio() {
 
           <section className="video-studio-summary">
             <div><span>Episode</span><strong>#{manifest.episode_id} · {manifest.episode_title}</strong></div>
+            <div><span>Edition</span><strong>{editionName(manifest.edition_type)}</strong></div>
             <div><span>Production assets</span><strong>{readyCount} of {manifest.story_count} ready</strong></div>
-            <div><span>Voiceover policy</span><strong>Reuse approved audio</strong></div>
+            <div><span>Runtime</span><strong>{formatSeconds((manifest.stories || []).reduce((sum, story) => sum + (story.audio_duration_seconds || 0), 0) + 9.7)} approx. · voiceover-led</strong></div>
           </section>
 
           <div className="video-story-list">
@@ -119,7 +164,7 @@ export default function VideoStudio() {
                   <div>
                     <span className="video-story-kicker">STORY {story.position} · SCRIPT #{story.script_id ?? "—"}</span>
                     <h3>{story.title}</h3>
-                    <p>{[story.state, story.audio_duration_seconds ? `${story.audio_duration_seconds.toFixed(1)} sec narration` : null].filter(Boolean).join(" · ")}</p>
+                    <p>{[storyScopeLabel(story), story.audio_duration_seconds ? `${story.audio_duration_seconds.toFixed(1)} sec narration` : null].filter(Boolean).join(" · ")}</p>
                   </div>
                   <Status ready={story.ready_for_video} />
                 </div>
@@ -159,13 +204,28 @@ export default function VideoStudio() {
           </div>
 
           {!manifest.all_ready && (
-            <div className="video-studio-alert"><AlertCircle size={17} />Video production is blocked until all five stories have a matching script and an approved, accessible voiceover.</div>
+            <div className="video-studio-alert"><AlertCircle size={17} />Video production is blocked until every selected story has a matching script and an approved, accessible voiceover.</div>
           )}
           {manifest.all_ready && (
-            <div className="video-studio-next">
-              <CheckCircle2 size={18} />
-              <div><strong>All five stories passed asset validation.</strong><p>The episode is ready for the rendering stage. No new narration is required.</p></div>
-            </div>
+            <section className="video-render-panel">
+              <div>
+                <span className="video-studio-eyebrow">FINAL VIDEO EXPORT</span>
+                <h3>Render episode MP4</h3>
+                <p>Combines the approved WAV files with script-aligned scenes and captions. Runtime follows the actual voiceover lengths, plus the opening and closing sequence. Narration will not be regenerated.</p>
+              </div>
+              <button className="video-render-button" onClick={createVideo} disabled={rendering || ["queued", "rendering"].includes(renderJob?.status)}>
+                {rendering || ["queued", "rendering"].includes(renderJob?.status) ? <LoaderCircle className="spin" size={17} /> : <Film size={17} />}
+                {rendering || ["queued", "rendering"].includes(renderJob?.status) ? "Rendering video…" : "Generate video"}
+              </button>
+              {renderJob && (
+                <div className={`video-render-status ${renderJob.status}`}>
+                  <strong>Render #{renderJob.render_id} · {renderJob.status}</strong>
+                  {["queued", "rendering"].includes(renderJob.status) && <p>Rendering locally with Remotion. Keep the backend running until it finishes.</p>}
+                  {renderJob.status === "completed" && <><p>MP4 ready · {Math.round(renderJob.duration_seconds || 0)} seconds · {(renderJob.file_size_bytes / (1024 * 1024)).toFixed(1)} MB. <a href={getVideoRenderDownloadUrl(renderJob.render_id)} download>Download MP4</a></p><video className="video-render-preview" controls preload="metadata" src={getVideoRenderDownloadUrl(renderJob.render_id)} /></>}
+                  {renderJob.status === "failed" && <p>{renderJob.error_message || "Render failed. Check backend logs and retry."}</p>}
+                </div>
+              )}
+            </section>
           )}
         </>
       )}
