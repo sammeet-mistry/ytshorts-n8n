@@ -120,16 +120,25 @@ def parse_visual_plan(script_text: str, audio_duration: float) -> list[dict]:
     planned_start = beats[0]["script_start_seconds"]
     # For timestamp-only beats, the next timestamp marks the next scene start;
     # the final scene runs to the end of the measured voiceover.
-    planned_end = max(
-        item["script_end_seconds"] or (
-            beats[index + 1]["script_start_seconds"]
-            if index + 1 < len(beats)
-            else item["script_start_seconds"]
+    explicit_ends = [
+        item["script_end_seconds"]
+        for item in beats
+        if item["script_end_seconds"] is not None
+    ]
+    last = beats[-1]
+    if last["script_end_seconds"] is not None:
+        inferred_final_end = last["script_end_seconds"]
+    elif len(beats) > 1:
+        # When the last beat has no explicit end, continue it for the
+        # previous beat's interval. The final result is then scaled to WAV.
+        inferred_final_end = last["script_start_seconds"] + (
+            last["script_start_seconds"] - beats[-2]["script_start_seconds"]
         )
-        for index, item in enumerate(beats)
-    )
+    else:
+        inferred_final_end = last["script_start_seconds"] + 1
+
+    planned_end = max(explicit_ends + [inferred_final_end])
     if planned_end <= planned_start:
-        # A single timestamp-only scene still occupies the complete narration.
         planned_end = planned_start + 1
 
     scale = audio_duration / (planned_end - planned_start)
