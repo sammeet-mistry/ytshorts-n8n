@@ -185,11 +185,29 @@ export default function IndiaGlobe({ story, previousStory, phase, progress = 0, 
 
     if (!story) return;
     const key = String(story.position);
+    if (story.geo_scope === "national") {
+      if (previousKeyRef.current !== key) {
+        globe.polygonsData([]);
+        globe.pathsData(dataRef.current.outline);
+        globe.arcsData([]);
+        globe.pointsData([]);
+        globe.ringsData([]);
+        previousKeyRef.current = key;
+      }
+      const t = Math.max(0, Math.min(1, storyProgress / 0.32));
+      const eased = t * t * (3 - 2 * t);
+      globe.pointOfView({
+        lat: 18,
+        lng: 78,
+        altitude: 2.9 + (1.35 - 2.9) * eased,
+      }, 0);
+      return;
+    }
     const selected = dataRef.current.states.filter(
       (feature) => stateName(feature) === normalize(story.state),
     );
     const center = selected.length ? centroidFor(selected[0]) : { lat: 22.5, lng: 79 };
-    const priorFeature = previousStory?.state
+    const priorFeature = previousStory?.state && previousStory?.geo_scope !== "national"
       ? dataRef.current.states.find((feature) => stateName(feature) === normalize(previousStory.state))
       : null;
     const priorCenter = priorFeature ? centroidFor(priorFeature) : { lat: 20, lng: 78 };
