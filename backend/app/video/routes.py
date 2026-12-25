@@ -172,6 +172,9 @@ def serialize_story(story: EpisodeStory, script: StoryScript | None, audio: Stor
         "article_id": story.article_id,
         "title": article.title,
         "state": article.state,
+        "geo_scope": (getattr(article, "geo_scope", None) or "unknown").lower(),
+        "city": article.city,
+        "district": article.district,
         "script_id": script.id if script else None,
         "script_status": script.status if script else None,
         "script_updated_at": script.updated_at.isoformat() if script and script.updated_at else None,
@@ -229,8 +232,16 @@ def get_video_manifest(episode_id: int, db: Session = Depends(get_database)):
         result.append(serialize_story(story, script, audio))
 
     ready_count = sum(1 for item in result if item["ready_for_video"])
+    scopes = {item["geo_scope"] for item in result}
+    if scopes and scopes <= {"national"}:
+        edition_type = "national"
+    elif scopes and scopes <= {"state"}:
+        edition_type = "state"
+    else:
+        edition_type = "mixed"
     return {
         "episode_id": episode.id,
+        "edition_type": edition_type,
         "episode_title": episode.title,
         "episode_status": episode.status,
         "story_count": len(result),
@@ -293,12 +304,13 @@ def _render_job_payload(episode_id: int, db: Session, render_id: int) -> dict:
         render_stories.append({
             "position": story.position,
             "title": story.article.title,
-            "state": story.article.state or "",
-            "city": story.article.city or story.article.district or "STATE-WIDE",
+            "geo_scope": (getattr(story.article, "geo_scope", None) or "unknown").lower(),
+            "state": story.article.state or "" if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() != "national" else "",
+            "city": (story.article.city or story.article.district or "LOCATION NOT SPECIFIED") if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() != "national" else "INDIA",
             "source": story.article.source or "PUBLIC NEWS BRIEF",
             "summary": story.article.summary or "",
             "published_at": story.article.published_at.isoformat() if story.article.published_at else None,
-            "region": "INDIA",
+            "region": "INDIA" if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() == "national" else "",
             "narration": narration,
             "audio_src": f"render-assets/{asset_name}",
             "duration_seconds": float(audio.duration_seconds),
@@ -314,11 +326,15 @@ def _render_job_payload(episode_id: int, db: Session, render_id: int) -> dict:
         "render_id": render_id,
         "title": "Publicnewsbrief.com",
         "episode_date": episode.edition_date.strftime("%d %B %Y"),
+        "edition_type": manifest["edition_type"],
         "width": 1080,
         "height": 1920,
         "fps": 30,
         "stories": render_stories,
-        "total_duration_seconds": total_duration,
+        "total_duration_seconds": total_duration + 3.2 + 6.5,
+        "narration_duration_seconds": total_duration,
+        "intro_duration_seconds": 3.2,
+        "outro_duration_seconds": 6.5,
     }
 
 
