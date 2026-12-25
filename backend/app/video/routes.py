@@ -233,9 +233,9 @@ def get_video_manifest(episode_id: int, db: Session = Depends(get_database)):
 
     ready_count = sum(1 for item in result if item["ready_for_video"])
     scopes = {item["geo_scope"] for item in result}
-    if scopes and scopes <= {"national"}:
+    if scopes and scopes <= {"national", "multi_state"}:
         edition_type = "national"
-    elif scopes and scopes <= {"state"}:
+    elif scopes and scopes <= {"state", "local"}:
         edition_type = "state"
     else:
         edition_type = "mixed"
@@ -305,12 +305,12 @@ def _render_job_payload(episode_id: int, db: Session, render_id: int) -> dict:
             "position": story.position,
             "title": story.article.title,
             "geo_scope": (getattr(story.article, "geo_scope", None) or "unknown").lower(),
-            "state": story.article.state or "" if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() != "national" else "",
-            "city": (story.article.city or story.article.district or "LOCATION NOT SPECIFIED") if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() != "national" else "INDIA",
+            "state": story.article.state or "" if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() not in {"national", "multi_state"} else "",
+            "city": (story.article.city or story.article.district or "LOCATION NOT SPECIFIED") if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() not in {"national", "multi_state"} else "INDIA",
             "source": story.article.source or "PUBLIC NEWS BRIEF",
             "summary": story.article.summary or "",
             "published_at": story.article.published_at.isoformat() if story.article.published_at else None,
-            "region": "INDIA" if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() == "national" else "",
+            "region": "INDIA" if (getattr(story.article, "geo_scope", "unknown") or "unknown").lower() in {"national", "multi_state"} else "",
             "narration": narration,
             "audio_src": f"render-assets/{asset_name}",
             "duration_seconds": float(audio.duration_seconds),
