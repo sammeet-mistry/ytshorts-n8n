@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, Clock3, FileAudio, Film, LoaderCircle, RefreshCw, ShieldCheck } from "lucide-react";
-import { getEpisodes, getVideoManifest } from "./services/api";
+import { getEpisodes, getVideoManifest, startVideoRender, getVideoRenderStatus, getVideoRenderDownloadUrl } from "./services/api";
 import "./VideoStudio.css";
 
 function formatSeconds(value) {
@@ -25,6 +25,8 @@ export default function VideoStudio() {
   const [manifest, setManifest] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [renderJob, setRenderJob] = useState(null);
+  const [rendering, setRendering] = useState(false);
 
   useEffect(() => {
     getEpisodes()
@@ -60,6 +62,35 @@ export default function VideoStudio() {
     () => manifest?.stories?.filter((story) => story.ready_for_video).length || 0,
     [manifest]
   );
+
+  useEffect(() => {
+    if (!renderJob?.render_id || !["queued", "rendering"].includes(renderJob.status)) return undefined;
+    const timer = window.setInterval(async () => {
+      try {
+        const latest = await getVideoRenderStatus(renderJob.render_id);
+        setRenderJob(latest);
+        if (["completed", "failed"].includes(latest.status)) setRendering(false);
+      } catch (err) {
+        setError(err.message || "Unable to check render progress.");
+        setRendering(false);
+      }
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [renderJob?.render_id, renderJob?.status]);
+
+  const createVideo = async () => {
+    if (!episodeId || !manifest?.all_ready || rendering) return;
+    setRendering(true);
+    setRenderJob(null);
+    setError("");
+    try {
+      const job = await startVideoRender(Number(episodeId));
+      setRenderJob(job);
+    } catch (err) {
+      setError(err.message || "Unable to start video rendering.");
+      setRendering(false);
+    }
+  };
 
   return (
     <div className="video-studio-page">
@@ -162,10 +193,25 @@ export default function VideoStudio() {
             <div className="video-studio-alert"><AlertCircle size={17} />Video production is blocked until all five stories have a matching script and an approved, accessible voiceover.</div>
           )}
           {manifest.all_ready && (
-            <div className="video-studio-next">
-              <CheckCircle2 size={18} />
-              <div><strong>All five stories passed asset validation.</strong><p>The episode is ready for the rendering stage. No new narration is required.</p></div>
-            </div>
+            <section className="video-render-panel">
+              <div>
+                <span className="video-studio-eyebrow">FINAL VIDEO EXPORT</span>
+                <h3>Render episode MP4</h3>
+                <p>Combines all five approved WAV files with script-aligned scenes and captions. Narration will not be regenerated.</p>
+              </div>
+              <button className="video-render-button" onClick={createVideo} disabled={rendering || ["queued", "rendering"].includes(renderJob?.status)}>
+                {rendering || ["queued", "rendering"].includes(renderJob?.status) ? <LoaderCircle className="spin" size={17} /> : <Film size={17} />}
+                {rendering || ["queued", "rendering"].includes(renderJob?.status) ? "Rendering video…" : "Generate video"}
+              </button>
+              {renderJob && (
+                <div className={`video-render-status ${renderJob.status}`}>
+                  <strong>Render #{renderJob.render_id} · {renderJob.status}</strong>
+                  {["queued", "rendering"].includes(renderJob.status) && <p>Rendering locally with Remotion. Keep the backend running until it finishes.</p>}
+                  {renderJob.status === "completed" && <p>MP4 ready · {Math.round(renderJob.duration_seconds || 0)} seconds · {(renderJob.file_size_bytes / (1024 * 1024)).toFixed(1)} MB. <a href={getVideoRenderDownloadUrl(renderJob.render_id)}>Download MP4</a></p>}
+                  {renderJob.status === "failed" && <p>{renderJob.error_message || "Render failed. Check backend logs and retry."}</p>}
+                </div>
+              )}
+            </section>
           )}
         </>
       )}
