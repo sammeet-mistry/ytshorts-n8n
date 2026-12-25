@@ -1,4 +1,3 @@
-import React from "react";
 import {
   AbsoluteFill,
   Audio,
@@ -115,13 +114,14 @@ function Story({ story, storyIndex, fps }) {
 
 export function EpisodeVideo({ stories = [] }) {
   const { fps } = useVideoConfig();
-  let cursor = 0;
   return (
     <AbsoluteFill style={{ backgroundColor: "#07111f" }}>
       {stories.map((story, index) => {
         const duration = Math.max(1, Math.ceil(Number(story.duration_seconds || 0) * fps));
-        const from = cursor;
-        cursor += duration;
+        const from = stories.slice(0, index).reduce(
+          (total, item) => total + Math.max(1, Math.ceil(Number(item.duration_seconds || 0) * fps)),
+          0,
+        );
         return (
           <Sequence key={`${story.article_id}-${story.audio_id}`} from={from} durationInFrames={duration}>
             <Story story={story} storyIndex={index} fps={fps} />
